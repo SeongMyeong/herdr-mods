@@ -1,6 +1,6 @@
 import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
-import { theme, openOverlay, props, closeOverlay, shared } from "herdr";
+import { theme, openOverlay, props, closeOverlay, shared, appHome, run } from "herdr";
 import { defaultProfiles } from "./model.js";
 
 export const storeKey = "agent-browser.providers.v1";
@@ -16,8 +16,21 @@ export function button(id, title, action, help = title) {
     .text_color(t.accent).hover(s => s.bg(t.hover)).tooltip(help).on_click(action).child(title);
 }
 export function open(mode, data = {}) {
-  const wide = mode === "detail" || mode === "processes";
+  const wide = ["detail","processes","history"].includes(mode);
   openOverlay({mod:"agent-browser", kind:"dialog", width:wide ? 650 : 450,
     height: wide ? 470 : 390, props:{...data, mode}});
 }
 export const close = () => closeOverlay(props().overlay);
+
+export function launchArgs(profile, hero, argv = profile.argv) {
+  const args = ["python3", appHome() + "/mods/agent-browser/bridge.py",
+    "launch", profile.id, profile.adapter, JSON.stringify(argv)];
+  if (hero?.id) args.push(hero.id);
+  return args;
+}
+
+export function focusRow(space, row) {
+  const selected = run("space.select",{id:space.id});
+  if (selected?.error) return selected;
+  return run(row.hasPane ? "pane.focus" : "terminal.peek", {terminal:row.address});
+}

@@ -10,7 +10,8 @@ from collections import deque
 from pathlib import Path
 from typing import Optional
 
-from reply_state import asks_for_reply
+from public_text import display
+from reply_state import asks_for_reply, excerpt
 
 HOOK_EVENTS = ['SessionStart', 'SubagentStart', 'SubagentStop', 'PostToolUse', 'PreToolUse',
                'PostToolUseFailure', 'PermissionRequest', 'UserPromptSubmit', 'Stop', 'StopFailure']
@@ -131,6 +132,9 @@ def _merge(agent, fields, event, path, actor):
     if new_turn or finished or name == 'UserPromptSubmit' or request or answered:
         # The transcript can still end with a preceding turn at hook time.
         agent['offset'] = path.stat().st_size if path and path.is_file() else 0
+    if name == 'UserPromptSubmit' and actor is None:
+        agent['promptOffset'] = agent['offset']
+        agent['turnAt'] = int(time.time() * 1000)
     if finished or name == 'UserPromptSubmit':
         agent.pop('pending', None)
     if request or answered:
@@ -227,7 +231,7 @@ def _metadata(path):
     return {}
 
 
-def _rows(path, session, agent, head=False, minimum=0):
+def _rows(path, session, agent, head=False, minimum=0, metadata=None):
     """Read a bounded window, allowing incomplete last lines and large tool results."""
     if not path or path.is_symlink() or not path.is_file():
         return
@@ -263,11 +267,13 @@ def _rows(path, session, agent, head=False, minimum=0):
             blocks = [{'type': 'text', 'text': blocks}]
         if not isinstance(blocks, list):
             continue
+        if metadata is not None and role == 'user':
+            metadata.update(cwd=row.get('cwd'), branch=row.get('gitBranch'))
         yield start, role, message, [b for b in blocks if isinstance(b, dict)]
 
 
-def _messages(path, session, agent, head=False):
-    for _, role, _, blocks in _rows(path, session, agent, head):
+def _messages(path, session, agent, head=False, metadata=None):
+    for _, role, _, blocks in _rows(path, session, agent, head, metadata=metadata):
         for block in blocks:
             if block.get('type') == 'text':
                 raw = block.get('text')
@@ -284,6 +290,38 @@ def _messages(path, session, agent, head=False):
                         yield 'assistant', body
                 elif name:
                     yield 'tool', name
+
+
+def history(cursor):
+    """Browse only parents registered by this mod's Claude plugin."""
+    from session_history import PAGE_SIZE, SESSION_ID, entry
+    offset = int(cursor or '0')
+    if offset < 0:
+        raise ValueError('잘못된 페이지입니다.')
+    files = []
+    for path in _state_path('').parent.glob('*.json'):
+        if SESSION_ID.fullmatch(path.stem) and not path.is_symlink() and path.is_file():
+            files.append((path.stat().st_mtime, path))
+    files.sort(reverse=True)
+    sessions = []
+    for _, path in files[offset:offset + PAGE_SIZE]:
+        try:
+            project = Path(_read_state(path)['project'])
+            if not project.is_absolute() or project.parent.name != 'projects' or project.is_symlink():
+                continue
+            transcript = project / (path.stem + '.jsonl')
+            meta = {}
+            prompt = next((body for role, body in _messages(transcript, path.stem, None, True, meta)
+                           if role == 'user'), '')
+            if not prompt:
+                continue
+            row = entry(path.stem, meta.get('cwd'), transcript.stat().st_mtime, prompt, meta.get('branch'))
+            if row:
+                sessions.append(row)
+        except (ValueError, OSError, KeyError, TypeError):
+            continue
+    end = offset + PAGE_SIZE
+    return {'sessions': sessions, 'cursor': str(end) if end < len(files) else None}
 
 
 def _matching_call(path, session, agent, tool, args):
@@ -335,7 +373,56 @@ def _reply_state(path, session, actor, entry):
                 reply = actor is None and asks_for_reply('\n'.join(public))
             else:
                 reply = False
-    return bool(pending), reply
+    return pending, reply
+
+
+def _preview(path, session, entry, pending, reply):
+    preview = {}
+    questions = {}
+    # Do not persist prompt text or tool arguments in the hook state. Only
+    # inspect the bounded public transcript of the connected parent.
+    for start, role, message, blocks in _rows(path, session, None):
+        public = ' '.join(b['text'] for b in blocks if b.get('type') == 'text' and isinstance(b.get('text'), str))
+        if role == 'user':
+            task = display(_TRANSCRIPT_CONTEXT.sub('', public), 160)
+            if task:
+                preview = {'task': task}
+                questions.clear()
+            continue
+        if start < entry.get('promptOffset', 0):
+            preview.clear()
+            continue
+        for block in blocks:
+            if block.get('type') != 'tool_use':
+                continue
+            tool = display(block.get('name'), 80)
+            preview['activity'] = '도구 · ' + tool
+            preview.pop('result', None)
+            args = block.get('input')
+            if tool == 'AskUserQuestion' and isinstance(args, dict) and isinstance(args.get('questions'), list):
+                for q in args['questions']:
+                    if isinstance(q, dict) and display(q.get('question')):
+                        questions[_id(block.get('id'))] = display(q['question'], 200)
+                        break
+        if public:
+            if message.get('stop_reason') == 'end_turn':
+                preview.pop('update', None)
+                preview['result'] = excerpt(public, question=reply)
+            else:
+                preview['update'] = display(public, 200)
+    if pending:
+        call = next(iter(pending))
+        tool = display(pending[call], 80)
+        preview.pop('result', None)
+        if tool == 'AskUserQuestion':
+            preview.update(wait='input', reason=questions.get(call, '질문에 대한 답변이 필요합니다.'))
+        else:
+            preview.update(wait='approval', reason='작업 계획 검토' if tool == 'ExitPlanMode' else tool + ' 사용 승인')
+    elif reply:
+        preview.update(wait='input', reason=preview.pop('result', ''))
+    elif entry.get('turnAt') and entry.get('status') == 'working' and not preview.get('result'):
+        preview['turnAt'] = entry['turnAt']
+    return preview
 
 
 def _transcripts(project, session):
@@ -414,8 +501,14 @@ def snapshot(session: str, detail: Optional[str] = None, usage=True) -> dict:
         total = _root_tokens(root_path, session)
         if total is not None:
             result['totalTokens'] = total
-    if any(_reply_state(root_path, session, None, state.get('root', {}))):
+    root = state.get('root', {})
+    pending, reply = _reply_state(root_path, session, None, root)
+    if pending or reply:
         result['rootStatus'] = 'blocked'
+    if not detail:
+        preview = _preview(root_path, session, root, pending, reply)
+        if preview:
+            result['preview'] = preview
     for agent, entry in agents.items():
         status = entry.get('status', 'unknown')
         if status not in ('done', 'error') and any(_reply_state(paths.get(agent), session, agent, entry)):

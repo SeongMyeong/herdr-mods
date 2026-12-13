@@ -91,6 +91,7 @@ export function groupSpaces(spaces, agents, terminals, profiles, panes = []) {
     const labelSpace = machine && reportedSpace && !reportedSpace.startsWith(machine + "/") ? machine + "/" + reportedSpace : reportedSpace;
     const spaceId = spaceByTab.get(pane?.tab) || agent?.space || labelSpace;
     const row = { address, term, profile, spaceId, hasPane:Boolean(pane || agent), session:readSession(term, profile), children:[],
+      branch:pane?.branch, cwd:pane?.cwd, since:agent?.since,
       isAgent: Boolean(agent || profile || pane?.program?.agent || term.program?.agent),
       processProgram: agent?.app || term.report?.app || profile?.argv[0] || term.program?.key,
       title: agent?.pane_name || pane?.name || term.name || agent?.title || profile?.name || term.program?.name || address,

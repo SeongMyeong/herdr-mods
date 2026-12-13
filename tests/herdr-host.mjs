@@ -2,6 +2,10 @@
 export const state = {spaces:[], agents:[], terminals:[], props:{}, shared:{}, calls:[], data:{nodes:[],detail:[]}};
 export const spaces = () => state.spaces, agents = () => state.agents, terminals = () => state.terminals;
 export const panes = () => state.panes || [];
+export const terminalRows = (address,from,count) => {
+  const lines = state.lines?.[address] || [];
+  return {total:lines.length, rows:lines.slice(from,from+count).map(text=>({cells:[{text}],wrapped:false}))};
+};
 export const props = () => state.props, shared = key => state.shared[key];
 export const setShared = (key,value) => { state.shared[key] = value; };
 export const theme = () => ({}), checking = () => false, window = () => ({visible:true});
@@ -21,6 +25,9 @@ function element() {
   const self = new Proxy(value,{get(target,key) {
     if (key in target) return target[key];
     if (key === "child") return el => { value.items.push(el); return self; };
+    if (key === "trigger") return el => { value.items.push(el); return self; };
+    if (key === "content") return el => { value.panel = el; return self; };
+    if (["anchor","open_delay","close_delay"].includes(key)) return () => self;
     if (key === "children") return els => { value.items.push(...els); return self; };
     if (key === "id") return id => { value.identifier = id; return self; };
     if (key === "on_click") return fn => { value.click = fn; return self; };
@@ -30,7 +37,8 @@ function element() {
   return self;
 }
 export const v_flex = element, h_flex = element, div = element;
+export const HoverCard = {new: id => element().id(id)};
 export const svg = path => Object.assign(element(), {svgPath:path});
 export const image = path => Object.assign(element(), {imagePath:path});
-export const InputState = {new: ({value}) => ({value:()=>value, set(v) { value = v; }})};
+export const InputState = {new: ({value=""}) => ({value:()=>value, set(v) { value = v; }, on(){}, focus(){}})};
 export const Input = {new: element};

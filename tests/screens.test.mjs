@@ -226,6 +226,50 @@ function partyFixture() {
 }
 async function flush() { await Promise.all(jobs.splice(0)); }
 
+test("the hover card follows the current turn, shows a final excerpt and clears it on new work", async () => {
+  partyFixture();
+  state.panes = [{terminal:"t2",branch:"topic/cards",cwd:"/work/Beta"}];
+  state.data.preview = {task:"점검 요청",activity:"명령 · inProgress",update:"테스트를 실행합니다.",
+    branch:"old",turnAt:Date.now()-125000};
+  const screen = view();
+  const hover = () => texts(part(screen,"preview-t2")?.panel || {items:[]}).join(" ");
+  screen.poll(cx); await flush();
+  for (const value of ["점검 요청","테스트를 실행합니다.","명령","topic/cards","2분","Beta"]) assert.ok(hover().includes(value),value);
+  state.agents[1].status = "done";
+  state.data.preview = {result:"점검 결과 이상 없음"};
+  screen.poll(cx); await flush();
+  assert.match(hover(),/점검 결과 이상 없음/);
+  assert.ok(texts(part(screen,"card-t2")).includes("점검 결과 이상 없음"));
+  state.data.preview = {result:""};
+  screen.poll(cx); await flush();
+  assert.ok(texts(part(screen,"card-t2")).includes("Tests"));
+  state.data.preview = {result:"점검 결과 이상 없음"};
+  screen.poll(cx); await flush();
+  state.agents[1].status = "working";
+  assert.doesNotMatch(hover(),/점검 결과 이상 없음/);
+  assert.ok(!JSON.stringify(state.shared).includes("점검 결과"));
+});
+
+test("pending input and command approval have distinct cards, without shell text or stale reasons",async t => {
+  partyFixture();
+  const screen = view();
+  const hover = () => texts(part(screen,"preview-t3")?.panel || {items:[]}).join(" ");
+  state.lines = {t3:["Would you like to run the following command?","Reason: 테스트 실행이 필요합니다.",
+    "$ echo SECRET","› 1. Yes, proceed (y)"]};
+  t.after(() => { delete state.lines; });
+  state.data = {nodes:[],detail:[],rootStatus:"blocked",preview:{wait:"approval"}};
+  screen.poll(cx); await flush();
+  assert.match(hover(),/테스트 실행이 필요합니다/);
+  assert.doesNotMatch(hover(),/SECRET/);
+  assert.ok(texts(part(screen,"card-t3")).includes("승인 요청"));
+  state.data.preview = {wait:"input",reason:"어떤 이름으로 할까요?"};
+  screen.poll(cx); await flush();
+  assert.match(hover(),/어떤 이름/);
+  assert.doesNotMatch(hover(),/테스트 실행/);
+  state.agents[2].status = "working";
+  assert.doesNotMatch(hover(),/어떤 이름/);
+});
+
 test("compact Spaces and the live roster stay independent, including folded unpinned Spaces", async () => {
   partyFixture();
   const screen = view();
@@ -422,4 +466,100 @@ test("Codex file fallback stays off until enabled and changes take effect at the
   click(manager,"local-usage");
   screen.poll(cx); await flush();
   assert.equal(query().at(-1),"usage");
+});
+
+const pastId = "019afa0a-dc76-778a-b222-f975dd12ec30";
+const past = {id:pastId,title:"Release",cwd:"/work/Beta",branch:"feature/cards",updatedAt:1000000,prompt:"검증을 실행해줘"};
+
+test("on-demand history searches paginated sessions and resumes a saved character in its project",async () => {
+  partyFixture();
+  state.spaces[1].folder = past.cwd;
+  state.terminals[1].labels["agent-browser.session"] = JSON.stringify(["codex","",pastId]);
+  const sidebar = view();
+  click(sidebar,"customize-t2");
+  const edit = view(state.calls.at(-1)[1].props);
+  edit.form.name.set("미루");
+  click(edit,"save-character");
+  state.terminals[1].state = "exited";
+  assert.equal(state.calls.filter(([,args])=>args?.[1] === "history").length,0);
+  state.data = {sessions:[],cursor:"next"};
+  click(sidebar,"history");
+  const screen = view(state.calls.at(-1)[1].props);
+  await flush();
+  state.data = {sessions:[past, past, {...past,id:"--help"}],cursor:null};
+  click(screen,"history-more"); await flush();
+  assert.equal(state.calls.at(-1)[1].at(-1),"next");
+  const rows = () => elements(screen.render()).filter(el=>el.identifier?.startsWith("resume-"));
+  for (const term of ["RELEASE","검증","beta","cards","미루"]) {
+    screen.history.query.set(term);
+    assert.equal(rows().length,1,term);
+  }
+  screen.history.query.set("other");
+  assert.equal(rows().length,0);
+  screen.history.query.set("");
+  click(screen,"resume-"+pastId);
+  const [action,args] = state.calls.at(-1);
+  assert.equal(action,"tab.new");
+  assert.equal(args.space,"s2");
+  assert.equal(args.folder,past.cwd);
+  assert.deepEqual(JSON.parse(args.argv[5]),["codex","resume",pastId]);
+  assert.equal(args.name,"미루");
+  assert.ok(!JSON.stringify(state.shared).includes("검증을 실행해줘"));
+});
+
+test("history rechecks live sessions at click time and avoids duplicate or disabled launches",async () => {
+  partyFixture();
+  state.data = {sessions:[past]};
+  const screen = view({mode:"history"}); await flush();
+  const resume = part(screen,"resume-"+pastId);
+  assert.ok(resume);
+  state.terminals[1].labels["agent-browser.session"] = JSON.stringify(["codex","",pastId]);
+  resume.click({},cx);
+  assert.deepEqual(state.calls.slice(-2), [["space.select",{id:"s2"}],["pane.focus",{terminal:"t2"}]]);
+  state.terminals[1].state = "exited";
+  state.shared[key] = [{id:"codex",adapter:"codex",enabled:false,argv:["codex"]}];
+  state.calls = [];
+  resume.click({},cx);
+  assert.deepEqual(state.calls,[]);
+});
+
+test("Claude history opens an absent local project as a new Space and skips missing folders",async () => {
+  partyFixture();
+  state.spaces[0].machine = "remote";
+  state.spaces[0].folder = past.cwd;
+  state.shared[key] = [{id:"cc",name:"Claude",adapter:"claude",argv:["claude","--model","sonnet"],enabled:true}];
+  const missing = pastId.replace(/0$/,"1");
+  state.data = {sessions:[past,{...past,id:missing,available:false}]};
+  const screen = view({mode:"history"}); await flush();
+  assert.ok(!part(screen,"resume-"+missing));
+  click(screen,"resume-"+pastId);
+  const [action,args] = state.calls.at(-1);
+  assert.equal(action,"space.new");
+  assert.equal(args.folder,past.cwd);
+  assert.deepEqual(JSON.parse(args.argv[5]),["claude","--model","sonnet","--resume",pastId]);
+});
+
+test("history search continues beyond a page with no matches and stops at the next result",async t => {
+  partyFixture();
+  state.data = {sessions:[],cursor:"before"};
+  const screen = view({mode:"history"}); await flush();
+  screen.history.query.set("검증");
+  state.exec = (_cmd,args) => ({code:0,stdout:JSON.stringify(args.at(-1) === "before" ?
+    {sessions:[],cursor:"older"} : {sessions:[past],cursor:"earlier"})});
+  t.after(() => { delete state.exec; });
+  click(screen,"history-more"); await flush();
+  assert.ok(part(screen,"resume-"+pastId));
+  assert.equal(state.calls.at(-1)[1].at(-1),"older");
+});
+
+test("closing the window stops a history search after the in-flight page",async () => {
+  partyFixture();
+  state.data = {sessions:[],cursor:"before"};
+  const screen = view({mode:"history"}); await flush();
+  screen.history.query.set("missing");
+  state.data.cursor = "older";
+  click(screen,"history-more");
+  click(screen,"close");
+  await flush();
+  assert.equal(state.calls.at(-1)[1].at(-1),"before");
 });

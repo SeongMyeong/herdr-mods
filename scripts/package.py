@@ -10,6 +10,7 @@ if __name__ == '__main__':
     release_files = [ROOT / 'README.md', ROOT / 'install.py', ROOT / 'Herdr에 적용.command']
     release_files.extend(ROOT / 'docs/images' / name for name in (
         'herdr-banner.svg', 'herdr-agent-party.png', 'herdr-character-launch.png', 'herdr-session-tree.png',
+        'herdr-preview-history.png',
     ))
     release_files.extend(sorted(
         path for path in MOD.rglob("*")

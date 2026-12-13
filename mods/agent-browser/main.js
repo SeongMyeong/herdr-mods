@@ -2,7 +2,8 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { spaces, agents, terminals, panes, run, checking, window, exec, appHome, props, theme, shared, setShared } from "herdr";
 import { groupSpaces, childRows } from "./model.js";
-import { profiles, usageKey, text, hint, button, line, column, open, close } from "./controls.js";
+import { profiles, usageKey, text, hint, button, line, column, open, close, focusRow } from "./controls.js";
+import { HistoryView } from "./history.js";
 import { Forms } from "./forms.js";
 import { ProcessView } from "./process-view.js";
 import { observe, sessionKey } from "./characters.js";
@@ -56,6 +57,10 @@ export default class AgentBrowser extends View {
     this.tree = !!shared(treeKey);
     this.cache = new Map();
     this.loading = new Set();
+    if (this.p.mode === "history") {
+      this.history = new HistoryView(cx,groups);
+      return;
+    }
     if (this.p.mode === "processes") this.processes = new ProcessView(this.p);
     else if (this.p.mode && this.p.mode !== "detail") {
       this.form = new Forms(this.p);
@@ -85,9 +90,12 @@ export default class AgentBrowser extends View {
     const list = cached?.data ? childRows(cached.data.nodes,row.session) : [];
     const working = list.filter(node => node.status === "working").length;
     // New work clears the previous turn's cached request immediately.
-    const waiting = cached?.data?.rootStatus === "blocked" && row.status !== "error" &&
+    const fresh = cached && cached.hostSince === row.since;
+    const waiting = fresh && cached.data?.rootStatus === "blocked" && row.status !== "error" &&
       (row.status !== "working" || cached.hostStatus === "working");
-    return {cached,list,working,status:waiting ? "blocked" : row.status};
+    const preview = fresh && (cached.hostStatus === row.status || (cached.hostStatus === "done" && row.status === "idle")) ?
+      cached.data?.preview : null;
+    return {cached,list,working,preview,status:waiting ? "blocked" : row.status};
   }
 
   jump(item) {
@@ -95,8 +103,7 @@ export default class AgentBrowser extends View {
     for (const {space, roots} of groups()) {
       walk(roots, row => {
         if (!row.isAgent || row.address !== item.row.address || sessionKey(row) !== sessionKey(item.row)) return;
-        if (run("space.select",{id:space.id})?.error) return;
-        run(row.hasPane ? "pane.focus" : "terminal.peek", {terminal:row.address});
+        focusRow(space,row);
       });
     }
   }
@@ -137,7 +144,7 @@ export default class AgentBrowser extends View {
           if (r.code !== 0) throw new Error((r.stderr || r.stdout || "어댑터 조회 실패").trim());
           const data = JSON.parse(r.stdout);
           if (!detail && row.isAgent) observe([{row,totalTokens:data.totalTokens,startedAt:data.startedAt}]);
-          result = {data, hostStatus:row.status, local, usageAt:usage ? Date.now() : previous?.usageAt};
+          result = {data, hostStatus:row.status, hostSince:row.since, local, usageAt:usage ? Date.now() : previous?.usageAt};
         } catch (e) {
           result = {error:String(e.message || e).slice(0,350)};
         } finally {
@@ -248,6 +255,7 @@ export default class AgentBrowser extends View {
   }
 
   render() {
+    if (this.history) return this.history.render();
     if (this.form) return this.form.render();
     if (this.processes) return this.processes.render();
     if (this.p.mode === "detail") return this.detail();
@@ -267,9 +275,9 @@ export default class AgentBrowser extends View {
       group.running = 0;
       walk(group.roots, row => {
         if (!row.isAgent) return;
-        const {status,working} = this.activity(row);
+        const {status,working,preview} = this.activity(row);
         if (status === "working") group.running++;
-        items.push({space:group.space,row,status,working});
+        items.push({space:group.space,row,status,working,preview});
       });
     }
     const {pinned,others} = spaceSections(all);

@@ -137,6 +137,16 @@ def snapshot(adapter, session, detail, executable='', usage=False):
     return data
 
 
+def history(adapter, executable='', cursor=''):
+    if adapter == 'codex':
+        import codex_adapter
+        return codex_adapter.history(executable or 'codex', cursor)
+    if adapter == 'claude':
+        import claude_adapter
+        return claude_adapter.history(cursor)
+    raise ValueError('세션 기록을 지원하지 않는 어댑터입니다.')
+
+
 def main(args):
     os.environ.setdefault('HERDR_APP_HOME', str(HERE.parents[2]))
     action, *args = args
@@ -150,6 +160,8 @@ def main(args):
     elif action == 'snapshot':
         usage = 'local' if args[0] == 'codex' and args[4:] == ['local-usage'] else args[4:] == ['usage']
         print(compact(snapshot(args[0], args[1], args[2] or None, args[3], usage)))
+    elif action == 'history':
+        print(compact(history(*args)))
     elif action == 'process-list':
         print(compact(process_action(*args)))
     elif action == 'process-stop':

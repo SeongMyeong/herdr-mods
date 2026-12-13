@@ -1,5 +1,6 @@
 """Recognize a direct request in the closing prose of a public assistant reply."""
 import re
+from public_text import display
 
 
 _OPTION = re.compile(r"^(?:[-*+]\s|\d+[.)]\s|[A-D][.)]\s)")
@@ -22,9 +23,9 @@ def direct_request(line):
                 or _KO_REQUEST.search(sentence) or _EN_REQUEST.search(sentence))
 
 
-def asks_for_reply(text):
+def _prose(text):
     if not isinstance(text, str):
-        return False
+        return []
     # A command, quotation or example can contain a question without asking the user.
     lines = []
     fence = None
@@ -40,13 +41,31 @@ def asks_for_reply(text):
             continue
         if line and not fence and not line.startswith('>'):
             lines.append(line)
+    return lines
+
+
+def _question(lines):
     if not lines:
-        return False
+        return ""
     if direct_request(_OPTION.sub('', lines[-1])):
-        return True
+        return lines[-1]
     # A question can also introduce a trailing list of choices.
-    if not _OPTION.match(lines[-1]):
-        return False
-    while lines and _OPTION.match(lines[-1]):
-        lines.pop()
-    return bool(lines) and direct_request(lines[-1])
+    index = len(lines)-1
+    while index >= 0 and _OPTION.match(lines[index]):
+        index -= 1
+    if 0 <= index < len(lines)-1 and direct_request(lines[index]):
+        return " ".join(lines[index:])
+    return ""
+
+
+def asks_for_reply(text):
+    return bool(_question(_prose(text)))
+
+
+def excerpt(text, question=False):
+    lines = _prose(text)
+    if question:
+        request = _question(lines)
+        if request:
+            return display(request, 220)
+    return display(" ".join(lines), 220)

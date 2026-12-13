@@ -1,8 +1,9 @@
 import { div } from "gpui-kit";
-import { v_flex } from "gpui-base";
+import { HoverCard, v_flex } from "gpui-base";
 import { shared, setShared, theme } from "herdr";
 import { button, hint, line, open, text } from "./controls.js";
 import { book, character, collection, portrait } from "./characters.js";
+import { previewCard, waitLabel } from "./preview.js";
 
 const activeKey = "agent-browser.active-only.v1";
 const rank = {working:0,blocked:1,error:2,done:4,idle:5,unknown:6};
@@ -19,24 +20,25 @@ function card(item, hero, jump) {
   const active = status === "working";
   const accent = active ? t.working : t.accent;
   const tone = status === "blocked" || status === "error" ? t.blocked : active ? t.working : t.dim;
-  const about = hero.total == null ? "토큰 미확인" : hero.xp + " XP · 다음 레벨까지 " + hero.remaining + " XP";
-  const details = hero.name + " · " + hero.days + "일째 · " + about + "\n" + spaceName + " · " + row.title + " · " + row.address;
   const body = line().px(5).h(57).rounded(7).flex_none()
     .bg(row.focused ? t.selected : t.chrome).hover(s => s.bg(t.hover));
   const target = line().id("card-" + row.address).flex_1().min_w(0).h(55).cursor_pointer()
-    .tooltip(details).on_click(() => jump(item));
+    .on_click(() => jump(item));
   const marker = div().w(3).h(active ? 28 : 12).flex_none().rounded(2).bg(tone);
   if (active) marker.loop("opacity",{from:0.45,to:1,period:1400});
   target.child(marker).child(portrait(hero.avatar,38));
   const info = v_flex().gap(2).flex_1().min_w(0);
   const label = line().child(text(spaceName,12.5).font_semibold().flex_1().min_w(0).truncate());
   if (working) label.child(text("서브 " + working,10.5).text_color(t.working));
-  label.child(badge(status));
+  const wait = waitLabel(item);
+  label.child(wait ? text(wait,11).flex_none().text_color(t.blocked) : badge(status));
   info.child(label);
   const subtitle = line().gap(4).child(hint(hero.name).max_w("40%").flex_none().truncate().text_color(t.foreground))
     .child(text("Lv." + hero.level,10.5).flex_none().text_color(hero.total == null ? t.muted : accent));
-  if (row.title !== spaceName && row.title !== hero.name) {
-    subtitle.child(hint("·")).child(hint(row.title).flex_1().min_w(0).truncate());
+  const result = status === "done" && item.preview?.result;
+  const summary = typeof result === "string" && result.trim() ? result.trim().slice(0,220) : row.title;
+  if (summary !== spaceName && summary !== hero.name) {
+    subtitle.child(hint("·")).child(hint(summary).flex_1().min_w(0).truncate());
   }
   info.child(subtitle);
   const progress = div().w_full().h(2).rounded(1).bg(t.input);
@@ -46,7 +48,8 @@ function card(item, hero, jump) {
   body.child(target).child(button("customize-"+row.address,"⋯",() => open("character",{
     hero, connected:Boolean(row.session), title:row.title
   }),"캐릭터 꾸미기 · 경험치").px(4));
-  return body;
+  return HoverCard.new("preview-" + row.address).anchor("left_center").open_delay(320).close_delay(100)
+    .trigger(body).content(previewCard(item,hero,spaceName,statuses[status] || statuses.unknown));
 }
 
 export function party(items,jump) {
@@ -60,7 +63,8 @@ export function party(items,jump) {
   if (count("blocked")) header.child(text("요청중 " + count("blocked"),11).text_color(t.blocked));
   const subs = items.reduce((sum,i) => sum+i.working,0);
   if (subs) header.child(text("서브 " + subs,11).text_color(t.muted).tooltip("작업 중인 내부 서브에이전트 수"));
-  panel.child(header.child(div().flex_1()).child(button("active-only",activeOnly ? "전체 " + items.length : "활동만",
+  header.child(div().flex_1()).child(button("history","기록",() => open("history"),"지난 세션 검색 및 재개").px(3));
+  panel.child(header.child(button("active-only",activeOnly ? "전체 " + items.length : "활동만",
     () => setShared(activeKey,!activeOnly), activeOnly ? "전체 에이전트 보기" : "작업 중, 요청중, 오류만 보기")));
   const priority = i => Math.min(rank[i.status] ?? 6,i.working ? 3 : 6);
   const visible = items.filter(i => !activeOnly || priority(i) <= 3).sort((a,b) => priority(a)-priority(b));

@@ -197,11 +197,16 @@ class ClaudeAdapterTests(unittest.TestCase):
         event = self.event('PermissionRequest', tool_name='Bash', tool_input={'command': 'private'})
         self.adapter.record(event)
         self.assertEqual(self.adapter.snapshot('s').get('rootStatus'), 'blocked')
+        preview = self.adapter.snapshot('s').get('preview', {})
+        self.assertEqual(preview.get('wait'), 'approval')
+        self.assertIn('Bash', preview['reason'])
+        self.assertNotIn('private', str(preview))
         append('user', dict(type='tool_result', tool_use_id='cmd', content='private output'), 'other')
         append('user', dict(type='tool_result', tool_use_id='read', content='private output'))
         self.assertEqual(self.adapter.snapshot('s').get('rootStatus'), 'blocked')
         append('user', dict(type='tool_result', tool_use_id='cmd', is_error=True, content='denied'))
         self.assertNotIn('rootStatus', self.adapter.snapshot('s'))
+        self.assertNotIn('reason', self.adapter.snapshot('s').get('preview', {}))
         # A failure hook can arrive before its result is appended to the file.
         append('assistant', dict(type='tool_use', name='Bash', id='retry', input={'command': 'private'}))
         self.adapter.record(event)
@@ -209,6 +214,30 @@ class ClaudeAdapterTests(unittest.TestCase):
         self.adapter.record(self.event('PostToolUseFailure', tool_name='Bash', tool_use_id='retry',
                                        tool_input={'command': 'private'}, is_interrupt=True))
         self.assertNotIn('rootStatus', self.adapter.snapshot('s'))
+
+    def test_parent_preview_uses_public_transcript_and_resets_on_new_prompt(self):
+        path = self.project / 's.jsonl'
+        def append(role, content, **fields):
+            row = dict(type=role, sessionId='s', message=dict(role=role,content=content,**fields))
+            with path.open('a') as stream:
+                stream.write(json.dumps(row)+'\n')
+        append('user','Review <system-reminder>PRIVATE</system-reminder>config')
+        append('assistant',[dict(type='thinking',thinking='PRIVATE'),
+                            dict(type='tool_use',name='Read',input={'path':'PRIVATE'})])
+        append('assistant','Config is ready. token=PRIVATE',stop_reason='end_turn')
+        preview = self.adapter.snapshot('s').get('preview', {})
+        self.assertEqual(preview.get('task'),'Review config')
+        self.assertIn('Config is ready.',preview['result'])
+        self.assertIn('Read',preview['activity'])
+        self.assertNotIn('PRIVATE',str(preview))
+        self.adapter.record(self.event('UserPromptSubmit',prompt_id='two'))
+        self.assertNotIn('result',self.adapter.snapshot('s').get('preview',{}))
+        append('user','Next')
+        append('assistant','Long introduction. '*30+'\nWhich file should I use?',stop_reason='end_turn')
+        preview = self.adapter.snapshot('s')['preview']
+        self.assertEqual(preview['wait'],'input')
+        self.assertIn('Which file',preview['reason'])
+        self.assertNotIn('result',preview)
 
     def test_stop_question_clears_on_prompt_or_failure_and_ignores_old_turn_hooks(self):
         ask = self.event('Stop', prompt_id='one', last_assistant_message='Which option should I use?')

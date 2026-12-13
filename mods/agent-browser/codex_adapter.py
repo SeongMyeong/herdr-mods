@@ -4,7 +4,6 @@ import base64
 import hashlib
 import json
 import os
-import re
 import shutil
 import signal
 import struct
@@ -12,7 +11,8 @@ from collections import defaultdict, deque
 from contextlib import suppress
 from pathlib import Path
 
-from reply_state import asks_for_reply
+from public_text import display as _display
+from reply_state import asks_for_reply, excerpt
 
 
 _MAX_MESSAGE = 8 * 1024 * 1024
@@ -126,25 +126,6 @@ class _Connection:
 
 # Only display public message text and tool names/statuses. Never render raw event
 # dictionaries, tool input/output, reasoning, hook prompts or command strings.
-_ESCAPE = re.compile(r"\x1b(?:\][^\x07\x1b]*(?:\x07|\x1b\\)|\[[0-?]*[ -/]*[@-~])")
-_PRIVATE_KEY = re.compile(r"-----BEGIN [A-Z ]*PRIVATE KEY-----.*?(?:-----END [A-Z ]*PRIVATE KEY-----|$)", re.S)
-_SECRET = re.compile(
-    r"\bBearer\s+[\w.+/=-]+|\b(?:sk-[a-z\d_-]{8,}|gh[pousr]_[a-z\d_]{10,}|github_pat_[\w]+"
-    r"|AKIA[A-Z\d]{16}|xox[baprs]-[\w-]+|eyJ[\w-]+\.eyJ[\w-]+\.[\w-]+)"
-    r"|\b[\w.-]*(?:api[_-]?key|access[_-]?key|secret|password|token)\b[\"']?\s*[:=]\s*"
-    r"(?:\"[^\"\n]*\"|'[^'\n]*'|[^\s,;}]+)", re.I)
-
-
-def _display(value, limit=500):
-    if not isinstance(value, str):
-        return ""
-    cleaned = _ESCAPE.sub("", value)
-    cleaned = _SECRET.sub("[숨김]", _PRIVATE_KEY.sub("[숨김]", cleaned))
-    cleaned = re.sub(r"[\x00-\x08\x0b-\x1f\x7f-\x9f\u202a-\u202e\u2066-\u2069]", " ", cleaned)
-    cleaned = " ".join(cleaned.split())
-    return cleaned if len(cleaned) <= limit else cleaned[:limit - 1] + "…"
-
-
 def _page(result):
     rows = result.get("data")
     if not isinstance(rows, list) or any(not isinstance(row, dict) for row in rows):
@@ -234,9 +215,9 @@ def _owned_item(turn, item, created):
     return start > created or (start == created and finish > created) or timestamp >= (created + 1) * 1000
 
 
-def _requests_reply(turns, thread):
+def _final_text(turns, thread):
     if not turns or turns[0].get("status") != "completed" or turns[0].get("error"):
-        return False
+        return ""
     turn = turns[0]
     source = thread.get("source")
     may_inherit = (thread.get("parentThreadId") or thread.get("forkedFromId")
@@ -248,11 +229,84 @@ def _requests_reply(turns, thread):
         # A later user message or tool action supersedes the question. Older
         # models omit phase, so accept their terminal message in a finished turn.
         if kind != "agentMessage" or item.get("phase") not in (None, "final_answer") or item.get("delivery"):
-            return False
+            return ""
         if may_inherit and not _owned_item(turn, item, thread.get("createdAt")):
-            return False
-        return asks_for_reply(_agent_text(item))
-    return False
+            return ""
+        return _agent_text(item)
+    return ""
+
+
+def _requests_reply(turns, thread):
+    return asks_for_reply(_final_text(turns, thread))
+
+
+def _preview(root, turns):
+    """One parent turn only. An active thread can still return the previous completed turn."""
+    preview = {}
+    branch = _display((root.get("gitInfo") or {}).get("branch"), 90)
+    if branch:
+        preview["branch"] = branch
+    status = _status(root)
+    if status == "blocked":
+        flags = root["status"].get("activeFlags", [])
+        preview["wait"] = "approval" if "waitingOnApproval" in flags else "input"
+    if not turns or (status in ("blocked", "working") and turns[0].get("status") != "inProgress"):
+        return preview
+    turn = turns[0]
+    if type(turn.get("startedAt")) is int and turn.get("status") == "inProgress":
+        preview["turnAt"] = turn["startedAt"] * 1000
+    for item in turn.get("items", []):
+        if (root.get("forkedFromId") or root.get("parentThreadId")) and not _owned_item(turn, item, root.get("createdAt")):
+            continue
+        kind = item.get("type")
+        if kind == "userMessage":
+            task = _message(item).removeprefix("사용자 · ")
+            if task and not task.startswith(("<", "# AGENTS.md instructions")):
+                preview["task"] = _display(task, 160)
+                preview.pop("update", None)
+                preview.pop("activity", None)
+        elif kind == "agentMessage":
+            body = _display(_agent_text(item), 200)
+            if not body:
+                continue
+            if preview.get("wait") == "input" and item.get("questions"):
+                preview["reason"] = body
+            elif item.get("phase") in ("commentary", None) and not item.get("delivery"):
+                preview["update"] = body
+        else:
+            activity = _message(item)
+            if activity:
+                preview["activity"] = _display(activity, 100)
+    final = _final_text(turns, root)
+    if final and status in ("idle", "unknown"):
+        preview.pop("update", None)
+        if asks_for_reply(final):
+            preview.update(wait="input", reason=excerpt(final, question=True))
+        else:
+            preview["result"] = excerpt(final)
+    return preview
+
+
+async def _preview_turns(request, root, turns):
+    # With paginated history, the summary of a live turn often contains
+    # only the user's prompt. Keep that prompt even on very long turns.
+    if root.get("historyMode") != "paginated" or not turns:
+        return turns
+    turn = turns[0]
+    ident = turn.get("id")
+    if not ident or (turn.get("status") != "inProgress" and _final_text(turns, root)):
+        return turns
+    page = await request("thread/items/list", {
+        "threadId":root["id"], "turnId":ident, "sortDirection":"desc", "limit":32,
+        "deferOutput":{"commandExecution":True,"mcpToolCall":True}})
+    entries = page.get("data")
+    if not isinstance(entries, list):
+        return turns
+    tail = [e["item"] for e in reversed(entries) if isinstance(e, dict)
+            and e.get("turnId") == ident and isinstance(e.get("item"), dict)]
+    if not tail:
+        return turns
+    return [{**turn, "items":turn.get("items", []) + tail}]
 
 
 def _latest_activity(turns, created):
@@ -432,7 +486,8 @@ async def collect(request, session, detail, usage=False):
 
     root = (await optional_request("thread/read", {"threadId": session, "includeTurns": False})).get("thread")
     check_root_turn = False
-    if isinstance(root, dict) and root.get("id") == session:
+    valid_root = isinstance(root, dict) and root.get("id") == session
+    if valid_root:
         if _status(root) == "blocked":
             snapshot["rootStatus"] = "blocked"
         check_root_turn = (root.get("status") or {}).get("type") in ("idle", "notLoaded")
@@ -440,15 +495,22 @@ async def collect(request, session, detail, usage=False):
     # The root's latest turn shares the page already used for its assignments.
     assignment_parents = parents[:8]
     history_ids = list(assignment_parents)
-    if check_root_turn and session not in history_ids:
-        history_ids.append(session)
+    if valid_root and not detail:
+        snapshot["preview"] = _preview(root, [])
+    if valid_root and (check_root_turn or not detail) and session not in history_ids:
+        history_ids.insert(0, session)
     for parent in history_ids:
         include_tasks = parent in assignment_parents
         turns = await optional_turns(parent, 4 if include_tasks else 1, parent == selected_parent)
         if turns is None:
             continue
-        if parent == session and check_root_turn and _requests_reply(turns, root):
-            snapshot["rootStatus"] = "blocked"
+        if parent == session and valid_root:
+            latest = turns
+            if not detail:
+                latest = await _preview_turns(optional_request, root, turns)
+                snapshot["preview"] = _preview(root, latest)
+            if check_root_turn and _requests_reply(latest, root):
+                snapshot["rootStatus"] = "blocked"
         if parent in threads:
             record_history(threads[parent], turns)
         if not include_tasks:
@@ -480,7 +542,9 @@ async def collect(request, session, detail, usage=False):
             node["status"] = "blocked"
         if activity and not node.get("task"):
             node["activity"] = activity
-    if usage and not detail and isinstance(root, dict) and root.get("id") == session:
+    if not snapshot.get("preview"):
+        snapshot.pop("preview", None)
+    if usage and not detail and valid_root:
         if type(root.get("createdAt")) is int:
             snapshot["startedAt"] = root["createdAt"] * 1000
         # Never charge an account-wide summary, another thread or a partial estimate.
@@ -511,7 +575,26 @@ async def _close(process):
         await asyncio.wait_for(process.communicate(), 0.5)
 
 
-async def _snapshot(session, detail, executable="codex", usage=False):
+async def history_page(request, cursor):
+    from session_history import PAGE_SIZE, entry
+    sources = ["cli", "vscode", "appServer"]
+    result = await request("thread/list", {"sourceKinds":sources, "currentAccountOnly":True,
+        "useStateDbOnly":True, "modelProviders":[], "archived":False, "sortKey":"updated_at",
+        "sortDirection":"desc", "limit":PAGE_SIZE, "cursor":cursor or None})
+    sessions = []
+    for thread in _page(result):
+        if (thread.get("source") not in sources or thread.get("parentThreadId") or
+                thread.get("attachedToThreadId") or thread.get("ephemeral")):
+            continue
+        row = entry(thread.get("id"), thread.get("cwd"), thread.get("updatedAt"), thread.get("preview"),
+                    (thread.get("gitInfo") or {}).get("branch"), thread.get("name"),
+                    _status(thread) in ("working","blocked"))
+        if row:
+            sessions.append(row)
+    return {"sessions":sessions, "cursor":result.get("nextCursor")}
+
+
+async def _connected(executable, read):
     if executable == "codex":
         executable = shutil.which("codex") or os.path.expanduser("~/.local/bin/codex")
     for websocket in (True, False):
@@ -525,7 +608,7 @@ async def _snapshot(session, detail, executable="codex", usage=False):
             conn = _Connection(process, websocket)
             await asyncio.wait_for(conn.initialize(), 1.5 if websocket else 3)
             initialized = True
-            return await asyncio.wait_for(collect(conn.request, session, detail, usage), 6)
+            return await asyncio.wait_for(read(conn.request), 6)
         except (EOFError, OSError, ValueError, asyncio.TimeoutError, asyncio.LimitOverrunError, RpcError) as exc:
             if websocket and not initialized:
                 continue
@@ -542,4 +625,8 @@ async def _snapshot(session, detail, executable="codex", usage=False):
 def snapshot(session, detail=None, executable="codex", usage=False):
     if not isinstance(session, str) or not session.strip():
         raise ValueError("Codex 세션 ID가 필요합니다.")
-    return asyncio.run(_snapshot(session, detail, executable, usage))
+    return asyncio.run(_connected(executable, lambda request: collect(request, session, detail, usage)))
+
+
+def history(executable, cursor):
+    return asyncio.run(_connected(executable, lambda request: history_page(request, cursor)))

@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, v_flex } from "gpui-base";
 import { shared, setShared, theme, run, hc, appHome, spaces, terminals, pickFiles, exec } from "herdr";
 import { parseCommand } from "./model.js";
-import { profiles, storeKey, usageKey, open, close, button, hint, line, column, text } from "./controls.js";
+import { profiles, storeKey, usageKey, open, close, button, hint, line, column, text, launchArgs } from "./controls.js";
 import { book, collection, newCharacter, portraits, portrait, saveCharacter } from "./characters.js";
 
 const adapters = { none:"터미널만", codex:"Codex", claude:"Claude Code", external:"외부 어댑터" };
@@ -126,9 +126,7 @@ export class Forms {
     try {
       const space = spaces().find(s => s.id === this.p.spaceId);
       if (!space) throw new Error("Space를 다시 선택하세요.");
-      const argv = space.machine ? profile.argv : ["python3", appHome() + "/mods/agent-browser/bridge.py",
-        "launch", profile.id, profile.adapter, JSON.stringify(profile.argv)];
-      if (hero && !space.machine) argv.push(hero.id);
+      const argv = space.machine ? profile.argv : launchArgs(profile,hero);
       const result = run("tab.new", {space:space.id, name:hero?.name || profile.name, argv});
       if (result?.error) throw new Error(result.error);
       close();

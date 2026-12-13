@@ -27,6 +27,8 @@ class CodexAdapterTests(unittest.TestCase):
             if method == "thread/read":
                 self.assertEqual(params, {"threadId":"root", "includeTurns":False})
                 return {"thread":{"id":"root", "status":{"type":"active", "activeFlags":[]}}}
+            if method == "thread/turns/list" and params["threadId"] == "root" and params["limit"] == 1:
+                return {"data":[]}
             calls.append((method, params))
             return replies[len(calls) - 1]
         result = asyncio.run(codex_adapter.collect(request, "root", detail))
@@ -55,6 +57,7 @@ class CodexAdapterTests(unittest.TestCase):
             async def request(method, params):
                 if method == "thread/list": return {"data":[]}
                 if method == "thread/read": return {"thread":root}
+                if method == "thread/turns/list": return {"data":[]}
                 if method == "account/usage/read": raise codex_adapter.RpcError(method,-32601)
                 self.fail(method)
             def read(usage="local"):
@@ -84,6 +87,7 @@ class CodexAdapterTests(unittest.TestCase):
                 return {"data":[]}
             if method == "thread/read":
                 return {"thread":{"id":"root","createdAt":100,"status":{"type":"active"}}}
+            if method == "thread/turns/list": return {"data":[]}
             if method == "account/usage/read":
                 self.assertEqual(params,{"threadId":"root"})
                 return {"summary":{"lifetimeTokens":9999999}, "threadUsage":usage}
@@ -109,6 +113,68 @@ class CodexAdapterTests(unittest.TestCase):
                 snap = self.status_snapshot({"id":"root", "status":{"type":"idle"}}, [row])
                 self.assertNotIn("rootStatus", snap)
                 self.assertEqual(snap["nodes"][0]["status"], "blocked")
+
+    def test_preview_scopes_active_approval_and_activity_to_latest_public_turn(self):
+        root = {"id":"root", "createdAt":12, "gitInfo":{"branch":"feature/cards"},
+                "status":{"type":"active","activeFlags":["waitingOnApproval"]}}
+        turn = {"status":"inProgress","startedAt":45,"items":[
+            {"type":"userMessage","content":[{"type":"text","text":"Check export token=PRIVATE"}]},
+            {"type":"agentMessage","phase":"commentary","text":"Running the export suite."},
+            {"type":"commandExecution","command":"PRIVATE","aggregatedOutput":"PRIVATE","status":"inProgress"},
+            {"type":"reasoning","summary":["PRIVATE"]},
+            {"type":"agentMessage","text":"PRIVATE","moderation":{"moderated":True}}]}
+        result = self.status_snapshot(root,history={"root":[turn]})
+        preview = result.get("preview",{})
+        self.assertEqual(preview.get("wait"),"approval")
+        self.assertEqual(preview["branch"],"feature/cards")
+        self.assertEqual(preview["turnAt"],45000)
+        self.assertIn("Check export",preview["task"])
+        self.assertIn("Running the export suite",preview["update"])
+        self.assertIn("명령",preview["activity"])
+        self.assertNotIn("PRIVATE",str(result))
+        self.assertNotIn("preview",self.status_snapshot({**root,"id":"other"},history={"root":[turn]}))
+
+    def test_preview_separates_final_result_question_and_next_turn(self):
+        root = {"id":"root","createdAt":10,"status":{"type":"idle"}}
+        def preview(text, extra=None):
+            turn = {"status":"completed","items":[{"type":"agentMessage","phase":"final_answer","text":text}]}
+            return self.status_snapshot(root,history={"root":([extra] if extra else [])+[turn]}).get("preview",{})
+        self.assertEqual(preview("Tests passed.").get("result"),"Tests passed.")
+        question = preview("Which theme should I use?")
+        self.assertEqual(question["wait"],"input")
+        self.assertIn("Which theme",question["reason"])
+        self.assertNotIn("result",question)
+        tail = preview("Long introduction. "*30 + "\nWhich branch should I use?\n- main\n- topic")
+        self.assertIn("Which branch",tail["reason"])
+        self.assertNotIn("PRIVATE",preview("Build passed.\n~~~sh\necho PRIVATE\n~~~")["result"])
+        self.assertNotIn("Tests passed",str(preview("Tests passed.",{"status":"inProgress","items":[]})))
+        root["status"] = {"type":"active","activeFlags":["waitingOnUserInput"]}
+        self.assertNotIn("Tests passed",str(preview("Tests passed.")))
+        self.assertEqual(preview("Tests passed.")["wait"],"input")
+
+    def test_paginated_summary_missing_activity_is_enriched_only_with_current_turn(self):
+        async def request(method, params):
+            if method == "thread/list":
+                return {"data":[]}
+            if method == "thread/read":
+                return {"thread":{"id":"root","historyMode":"paginated","status":{"type":"active"}}}
+            if method == "thread/turns/list":
+                return {"data":[{"id":"now","status":"inProgress","items":[
+                    {"type":"userMessage","content":[{"type":"text","text":"Test checkout"}]}]}]}
+            self.assertEqual(method,"thread/items/list")
+            self.assertEqual((params["turnId"],params["threadId"],params["sortDirection"]),("now","root","desc"))
+            self.assertTrue(params["deferOutput"]["commandExecution"])
+            return {"data":[
+                {"turnId":"old","item":{"type":"agentMessage","text":"PRIVATE"}},
+                {"turnId":"now","item":{"type":"commandExecution","status":"completed","command":"PRIVATE"}},
+                {"turnId":"now","item":{"type":"agentMessage","phase":"commentary","text":"Checking styles."}},
+                {"turnId":"now","item":{"type":"fileChange","status":"completed","changes":["PRIVATE"]}}]}
+        result = asyncio.run(codex_adapter.collect(request,"root",None))
+        preview = result["preview"]
+        self.assertEqual(preview.get("activity"),"명령 · completed")
+        self.assertEqual(preview.get("update"),"Checking styles.")
+        self.assertEqual(preview.get("task"),"Test checkout")
+        self.assertNotIn("PRIVATE",str(result))
 
     def test_root_wait_requires_an_unanswered_public_final_in_latest_completed_turn(self):
         question = {"type":"agentMessage", "phase":"final_answer", "text":"Which branch should I use?"}
