@@ -85,7 +85,7 @@ def claude_argv(argv):
     return [argv[0], '--plugin-dir', str(plugin), *argv[1:]]
 
 
-def launch(profile_id, adapter, argv):
+def launch(profile_id, adapter, argv, character=''):
     if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
         raise ValueError('실행 명령 형식이 올바르지 않습니다.')
     if adapter == 'claude':
@@ -98,7 +98,10 @@ def launch(profile_id, adapter, argv):
     address = os.environ.get('HC_TERMINAL_ID')
     if address:
         try:
-            label(address, {'profile': profile_id, 'run': token, 'session': ''})
+            labels = {'profile': profile_id, 'run': token, 'session': ''}
+            if re.fullmatch('[a-f0-9]{1,64}', character):
+                labels['character'] = character
+            label(address, labels)
         except (OSError, subprocess.SubprocessError):
             print('Herdr 세션을 자동 연결하지 못했습니다. 사이드바에서 연결할 수 있습니다.', file=sys.stderr)
     binary = argv[0]
@@ -109,7 +112,7 @@ def launch(profile_id, adapter, argv):
     os.execvp(binary, argv)
 
 
-def snapshot(adapter, session, detail, executable=''):
+def snapshot(adapter, session, detail, executable='', usage=False):
     if not session:
         raise ValueError('세션 ID가 필요합니다.')
     if adapter == 'external':
@@ -123,10 +126,10 @@ def snapshot(adapter, session, detail, executable=''):
         data = json.loads(result.stdout)
     elif adapter == 'codex':
         import codex_adapter
-        data = codex_adapter.snapshot(session, detail, executable=executable or 'codex')
+        data = codex_adapter.snapshot(session, detail, executable=executable or 'codex', usage=usage)
     elif adapter == 'claude':
         import claude_adapter
-        data = claude_adapter.snapshot(session, detail)
+        data = claude_adapter.snapshot(session, detail, usage=usage)
     else:
         raise ValueError('등록되지 않은 어댑터입니다.')
     if not isinstance(data, dict) or not isinstance(data.get('nodes'), list) or not isinstance(data.get('detail'), list):
@@ -140,9 +143,13 @@ def main(args):
     if action == 'hook':
         hook(args[0], json.load(sys.stdin))
     elif action == 'launch':
-        launch(args[0], args[1], json.loads(args[2]))
+        launch(args[0], args[1], json.loads(args[2]), args[3] if len(args) > 3 else '')
+    elif action == 'portrait':
+        from portrait import import_portrait
+        print(compact(import_portrait(args[0])))
     elif action == 'snapshot':
-        print(compact(snapshot(args[0], args[1], args[2] or None, args[3])))
+        usage = 'local' if args[0] == 'codex' and args[4:] == ['local-usage'] else args[4:] == ['usage']
+        print(compact(snapshot(args[0], args[1], args[2] or None, args[3], usage)))
     elif action == 'process-list':
         print(compact(process_action(*args)))
     elif action == 'process-stop':

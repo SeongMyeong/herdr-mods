@@ -10,6 +10,7 @@ import signal
 import struct
 from collections import defaultdict, deque
 from contextlib import suppress
+from pathlib import Path
 
 from reply_state import asks_for_reply
 
@@ -306,7 +307,43 @@ async def _descendants(request, session):
     return verified
 
 
-async def collect(request, session, detail):
+def _local_tokens(root):
+    """Optional fallback for the exact rollout named by thread/read. Never search for files."""
+    if not isinstance(root.get("path"), str) or root.get("forkedFromId"):
+        return None
+    try:
+        home = Path(os.environ.get("CODEX_HOME") or "~/.codex").expanduser().resolve()
+        path = Path(root["path"])
+        if (not path.is_absolute() or path.is_symlink() or not path.name.startswith("rollout-")
+                or not path.name.endswith("-" + root["id"] + ".jsonl")
+                or home / "sessions" not in path.resolve().parents or not path.is_file()):
+            return None
+        with path.open("rb") as stream:
+            meta = json.loads(stream.readline(256 * 1024))
+            if (not isinstance(meta, dict) or meta.get("type") != "session_meta"
+                    or not isinstance(meta.get("payload"), dict) or meta["payload"].get("id") != root["id"]):
+                return None
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, size - 1024 * 1024))
+            lines = stream.read(1024 * 1024).splitlines()
+        for line in reversed(lines):
+            if b'"token_count"' not in line:
+                continue
+            try:
+                event = json.loads(line)
+                payload = event["payload"]
+                if event["type"] == "event_msg" and payload["type"] == "token_count":
+                    value = payload["info"]["total_token_usage"]["total_tokens"]
+                    if type(value) is int and value >= 0:
+                        return value
+            except (ValueError, TypeError, KeyError, RecursionError):
+                continue
+    except (ValueError, OSError, RuntimeError):
+        pass
+    return None
+
+
+async def collect(request, session, detail, usage=False):
     """Collect one snapshot over a single initialized, sequential RPC connection."""
     deadline = asyncio.get_running_loop().time() + 5.7
     verified = await _descendants(request, session)
@@ -443,6 +480,22 @@ async def collect(request, session, detail):
             node["status"] = "blocked"
         if activity and not node.get("task"):
             node["activity"] = activity
+    if usage and not detail and isinstance(root, dict) and root.get("id") == session:
+        if type(root.get("createdAt")) is int:
+            snapshot["startedAt"] = root["createdAt"] * 1000
+        # Never charge an account-wide summary, another thread or a partial estimate.
+        result = await optional_request("account/usage/read", {"threadId":session})
+        thread = result.get("threadUsage")
+        if isinstance(thread, dict) and thread.get("threadId") == session:
+            groups = thread.get("groups")
+            if isinstance(groups, list) and groups and all(
+                    isinstance(g, dict) and type(g.get("totalTokens")) is int and g["totalTokens"] >= 0
+                    for g in groups):
+                snapshot["totalTokens"] = sum(g["totalTokens"] for g in groups)
+        if usage == "local" and "totalTokens" not in snapshot:
+            total = _local_tokens(root)
+            if total is not None:
+                snapshot["totalTokens"] = total
     return snapshot
 
 
@@ -458,7 +511,7 @@ async def _close(process):
         await asyncio.wait_for(process.communicate(), 0.5)
 
 
-async def _snapshot(session, detail, executable="codex"):
+async def _snapshot(session, detail, executable="codex", usage=False):
     if executable == "codex":
         executable = shutil.which("codex") or os.path.expanduser("~/.local/bin/codex")
     for websocket in (True, False):
@@ -472,7 +525,7 @@ async def _snapshot(session, detail, executable="codex"):
             conn = _Connection(process, websocket)
             await asyncio.wait_for(conn.initialize(), 1.5 if websocket else 3)
             initialized = True
-            return await asyncio.wait_for(collect(conn.request, session, detail), 6)
+            return await asyncio.wait_for(collect(conn.request, session, detail, usage), 6)
         except (EOFError, OSError, ValueError, asyncio.TimeoutError, asyncio.LimitOverrunError, RpcError) as exc:
             if websocket and not initialized:
                 continue
@@ -486,7 +539,7 @@ async def _snapshot(session, detail, executable="codex"):
                 await _close(process)
 
 
-def snapshot(session, detail=None, executable="codex"):
+def snapshot(session, detail=None, executable="codex", usage=False):
     if not isinstance(session, str) or not session.strip():
         raise ValueError("Codex 세션 ID가 필요합니다.")
-    return asyncio.run(_snapshot(session, detail, executable))
+    return asyncio.run(_snapshot(session, detail, executable, usage))

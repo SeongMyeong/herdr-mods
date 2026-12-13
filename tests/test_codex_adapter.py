@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import stat
 import sys
@@ -44,6 +45,57 @@ class CodexAdapterTests(unittest.TestCase):
                 return {"data":turns[:params["limit"]]}
             self.fail(f"Unexpected {method}")
         return asyncio.run(codex_adapter.collect(request, "root", None))
+
+    def test_opt_in_local_totals_only_read_the_verified_bound_session(self):
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"CODEX_HOME":home}):
+            folder = Path(home) / "sessions"
+            folder.mkdir()
+            path = folder / "rollout-2026-root.jsonl"
+            root = {"id":"root","path":str(path),"status":{"type":"active"}}
+            async def request(method, params):
+                if method == "thread/list": return {"data":[]}
+                if method == "thread/read": return {"thread":root}
+                if method == "account/usage/read": raise codex_adapter.RpcError(method,-32601)
+                self.fail(method)
+            def read(usage="local"):
+                return asyncio.run(codex_adapter.collect(request,"root",None,usage=usage))
+            def write(ident):
+                data = [{"type":"session_meta","payload":{"id":ident}}]
+                for n in (17,99):
+                    data.append({"type":"event_msg","payload":{"type":"token_count","info":{
+                        "last_token_usage":{"total_tokens":3},"total_token_usage":{"total_tokens":n}}}})
+                path.write_text("".join(json.dumps(d)+"\n" for d in data) + '{"private":"text"')
+            write("root")
+            self.assertNotIn("totalTokens",read(True))
+            self.assertEqual(read(), {"nodes":[],"detail":[],"totalTokens":99})
+            write("other")
+            self.assertNotIn("totalTokens",read())
+            write("root")
+            outside = Path(home)/"rollout-2026-root.jsonl"
+            path.rename(outside)
+            path.symlink_to(outside)
+            self.assertNotIn("totalTokens",read())
+            root["path"] = str(outside)
+            self.assertNotIn("totalTokens",read())
+
+    def test_usage_is_scoped_to_the_bound_thread_and_skips_partial_totals(self):
+        async def request(method, params):
+            if method == "thread/list":
+                return {"data":[]}
+            if method == "thread/read":
+                return {"thread":{"id":"root","createdAt":100,"status":{"type":"active"}}}
+            if method == "account/usage/read":
+                self.assertEqual(params,{"threadId":"root"})
+                return {"summary":{"lifetimeTokens":9999999}, "threadUsage":usage}
+            self.fail(method)
+        for usage, expected in [
+            ({"threadId":"root","groups":[{"totalTokens":10},{"totalTokens":23}]},33),
+            ({"threadId":"wrong","groups":[{"totalTokens":9}]},None),
+            ({"threadId":"root","groups":[{"totalTokens":9},{"totalTokens":None}]},None),
+            (None,None)]:
+            result = asyncio.run(codex_adapter.collect(request, "root", None, usage=True))
+            self.assertEqual(result.get("totalTokens"),expected)
+            self.assertEqual(result.get("startedAt"),100000)
 
     def test_only_an_exact_live_root_wait_sets_root_status(self):
         for flag in ["waitingOnApproval", "waitingOnUserInput"]:

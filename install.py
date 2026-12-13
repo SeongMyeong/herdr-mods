@@ -19,6 +19,7 @@ MOD = Path("mods") / NAME
 LAYOUT = Path("layouts") / (NAME + ".json")
 PACKAGE = Path(__file__).resolve().parent / MOD
 RECEIPT = ".agent-browser-install.json"
+HERDR_GENERATED_FILES = {"gpui-kit.d.ts", "jsconfig.json"}
 
 
 class InstallError(Exception):
@@ -195,6 +196,8 @@ def managed_paths():
     files = {}
     for src in sorted(PACKAGE.rglob("*")):
         rel = src.relative_to(PACKAGE)
+        if rel.as_posix() in HERDR_GENERATED_FILES:
+            continue
         if any(p.startswith(".") or p == "__pycache__" for p in rel.parts) or src.suffix in (".pyc", ".pyo"):
             continue
         if src.is_symlink():
@@ -283,7 +286,9 @@ def install(app, codex, layout_name):
         receipt = json_object(receipt_path, old_receipt)
         if receipt.get("format") != 1 or not isinstance(receipt.get("files"), dict):
             raise InstallError(f"Unrecognized install record at {receipt_path}. Move it aside and retry.")
-        owned = receipt["files"]
+        # Older installers may have recorded files that Herdr regenerates.
+        generated = {(MOD / name).as_posix() for name in HERDR_GENERATED_FILES}
+        owned = {key: digest for key, digest in receipt["files"].items() if key not in generated}
     else:
         for dest in (app / MOD, app / LAYOUT, app / "layouts/.state" / (NAME + ".json")):
             if dest.is_symlink() or dest.exists():
@@ -327,8 +332,10 @@ def install(app, codex, layout_name):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--app-home", type=Path, default=os.environ.get("HERDR_APP_HOME", "~/.config/herdr-app"),
-                        help="Herdr profile directory (default: $HERDR_APP_HOME or ~/.config/herdr-app)")
+    config_home = Path(os.environ.get("XDG_CONFIG_HOME") or "~/.config")
+    default_app = Path(os.environ.get("HERDR_APP_HOME") or config_home / "herdr-app").expanduser().resolve()
+    parser.add_argument("--app-home", type=Path, default=default_app,
+                        help="Herdr profile directory (default: $HERDR_APP_HOME, then $XDG_CONFIG_HOME/herdr-app or ~/.config/herdr-app)")
     parser.add_argument("--codex-home", type=Path, default=os.environ.get("CODEX_HOME", "~/.codex"),
                         help="Codex profile directory (default: $CODEX_HOME or ~/.codex)")
     parser.add_argument("--layout", metavar="NAME", help="Base layout (default: current layout on first install, original base on upgrade)")
@@ -352,8 +359,7 @@ def main():
 
     print(f"Installed Agent Browser in {app}.")
     print("Activate the layout in Herdr with:")
-    prefix = "" if app == Path(os.environ.get("HERDR_APP_HOME", "~/.config/herdr-app")).expanduser().resolve() \
-        else f"HERDR_APP_HOME={shlex.quote(str(app))} "
+    prefix = "" if app == default_app else f"HERDR_APP_HOME={shlex.quote(str(app))} "
     print(f"  {prefix}herdr-app do layout.switch --name agent-browser")
     if codex is not None:
         print("Open /hooks in Codex, review and trust the Agent Browser SessionStart command, then start a new session.")

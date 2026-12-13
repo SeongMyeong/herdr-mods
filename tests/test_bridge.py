@@ -154,14 +154,42 @@ for name, fields in [('SessionStart',{}),('SubagentStart',{'agent_id':'child','a
             env = dict(os.environ, HERDR_APP_HOME=str(root / 'app'), HC_TERMINAL_ID='t9',
                        TEST_LABELS=str(labels), PATH=str(bin_dir) + os.pathsep + os.environ['PATH'])
             cmd = [sys.executable, str(MOD / 'bridge.py')]
-            subprocess.run(cmd+['launch','claude-work','claude',json.dumps([str(cli)])],
+            subprocess.run(cmd+['launch','claude-work','claude',json.dumps([str(cli)]),'aabb0011'],
                            env=env,check=True,capture_output=True)
             bound = json.loads(labels.read_text())
             token = bound['agent-browser.run']
             self.assertEqual(json.loads(bound['agent-browser.session.'+token]), ['claude',token,'root-test'])
             self.assertEqual(bound['agent-browser.profile'],'claude-work')
+            self.assertEqual(bound['agent-browser.character'],'aabb0011')
             result = subprocess.run(cmd+['snapshot','claude','root-test','child',''],env=env,
                                     text=True,check=True,capture_output=True)
             data = json.loads(result.stdout)
             self.assertEqual(data['nodes'][0]['status'],'done')
             self.assertIn('Tests passed',str(data['detail']))
+
+    def test_portrait_import_copies_local_image_and_rejects_renamed_and_oversized_files(self):
+        import base64
+        import subprocess
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            app = root / 'app'
+            app.mkdir()
+            source = root / 'my image.png'
+            png = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+jRZkAAAAASUVORK5CYII=")
+            def load():
+                return subprocess.run([sys.executable,str(MOD/'bridge.py'),'portrait',str(source)],
+                    env=dict(os.environ,HERDR_APP_HOME=str(app)),capture_output=True,text=True,timeout=5)
+            source.write_bytes(png)
+            result = load()
+            self.assertEqual(result.returncode, 0, result.stderr)
+            path = json.loads(result.stdout)['path']
+            self.assertRegex(path, r'^data/agent-browser/portraits/[a-f0-9]{64}\.png$')
+            self.assertEqual((app / path).read_bytes(),png)
+            self.assertEqual(json.loads(load().stdout)['path'],path)
+            for invalid in [b'<svg/>', png[:22], png + b' '*(5*1024*1024)]:
+                source.write_bytes(invalid)
+                self.assertNotEqual(load().returncode,0)
+            self.assertEqual((app / path).read_bytes(),png)
+            source.unlink()
+            source.symlink_to(app / path)
+            self.assertNotEqual(load().returncode,0)

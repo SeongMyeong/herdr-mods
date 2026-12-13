@@ -1,70 +1,148 @@
-# Herdr Agent Browser
+<h1 align="center">
+  <img src="docs/images/herdr-banner.svg" width="100%" alt="Herdr Agent Browser">
+</h1>
 
-Herdr 데스크톱의 Spaces와 Agents를 한 사이드바로 묶습니다. 같은 프로젝트에서 여러 AI를 실행하면 각 Space 아래에 터미널이 나타나고, 각 터미널 아래에 그 세션의 서브에이전트가 나타납니다. 기본으로 등록된 AI는 Codex입니다.
+<p align="center">
+  <strong>여러 Space에서 일하는 AI를 한눈에 보고, 캐릭터를 눌러 바로 그 터미널로 이동하세요.</strong>
+</p>
+<p align="center">
+  <a href="https://github.com/SeongMyeong/herdr_customize_for_me/archive/refs/heads/main.zip"><strong>📦 최신 소스 ZIP</strong></a>
+  &nbsp; · &nbsp; <a href="#install">빠른 설치</a>
+  &nbsp; · &nbsp; <a href="#characters">캐릭터 만들기</a>
+  &nbsp; · &nbsp; <a href="#xp">토큰과 레벨</a>
+  &nbsp; · &nbsp; <a href="#sessions">세션 연결</a>
+  &nbsp; · &nbsp; <a href="#adapters">어댑터</a>
+</p>
 
-## 설치
+![Herdr 사이드바에 작업 중인 루나와 모카, 응답을 기다리는 미루가 보이고 오른쪽에 루나의 레벨과 초상화 편집창이 열려 있는 예시](docs/images/herdr-agent-party.png)
 
-macOS 또는 Linux에서 Herdr 데스크톱과 `hc`, Python 3.9 이상이 필요합니다. Herdr 앱을 한 번 열어 레이아웃을 생성하세요. Codex 어댑터는 Codex CLI 0.174의 실험적 App Server 인터페이스를 사용합니다.
+위 화면에서 **루나**는 결제 화면을 만들고, **모카**는 테스트를 실행하고, **미루**는 내 답변을 기다립니다. 미루를 누르면 `design-kit`의 해당 터미널로 이동합니다. 이 문서의 화면은 예시 데이터로 Herdr에서 촬영했으며, 관련 창을 나란히 배치했습니다.
 
-GitHub Releases의 `herdr-agent-browser.zip`을 풀거나 저장소를 체크아웃하세요. **Mac에서는 Finder에서 `Herdr에 적용.command`를 더블클릭**하면 설치, 모드 검사, 레이아웃 전환을 차례로 실행합니다. 터미널에서 직접 적용하려면 `install.py`가 있는 디렉터리에서 아래 명령을 실행하세요.
+| 화면에 보이는 숫자 | 의미 |
+| --- | --- |
+| 🟡 **작업 중 2** | 루나와 모카가 일하고 있습니다. 일반 셸과 대기 중인 AI는 제외합니다. |
+| 🔴 **요청중 1** | 미루가 답변이나 승인을 기다립니다. |
+| 🟣 **서브 2** | 루나가 맡긴 내부 작업 두 개입니다. 상위 에이전트 수와 별도로 셉니다. |
+
+**Spaces**는 프로젝트별 한 줄로 시작합니다. <kbd>☆</kbd>로 자주 쓰는 Space를 고정하고 **트리**로 터미널과 하위 작업을 펼치세요. **간단히**를 누르면 한 줄 목록으로 돌아갑니다.
+
+**Agents**는 Space를 접어도 계속 갱신됩니다. 작업 중인 캐릭터가 맨 앞에 오고, 응답 요청과 오류가 뒤따릅니다. **활동만**을 누르면 진행 중인 작업과 확인할 항목만 남습니다. **전체**로 돌아오면 완료와 대기도 보입니다.
+
+<a id="install"></a>
+## 🚀 빠른 설치
+
+**macOS 또는 Linux**에서 Herdr 데스크톱, `hc`, Python 3.9 이상이 필요합니다. Herdr를 한 번 열어 기본 레이아웃을 만든 뒤 [소스 ZIP](https://github.com/SeongMyeong/herdr_customize_for_me/archive/refs/heads/main.zip)을 풀거나 저장소를 체크아웃하세요.
+
+- **macOS**에서는 Finder에서 **Herdr에 적용.command**를 더블클릭하세요. 설치와 모드 검사, 레이아웃 전환까지 진행합니다.
+- **터미널**에서는 `install.py`가 있는 폴더에서 다음 명령을 실행하세요.
 
 ```sh
+app_profile="${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app}"
 python3 install.py
-herdr-app check "$HOME/.config/herdr-app/mods/agent-browser"
+herdr-app check "$app_profile/mods/agent-browser"
 herdr-app do layout.switch --name agent-browser
 ```
 
-설치기는 현재 레이아웃에서 두 목록을 합친 `agent-browser` 레이아웃을 별도로 만듭니다. 원래 레이아웃은 Herdr 레이아웃 선택기에서 다시 선택할 수 있습니다. 커스텀 레이아웃에서 Spaces/Agents 블록을 찾지 못하면 `python3 install.py --layout main`으로 기본 레이아웃을 바탕으로 설치하세요. 업데이트할 때도 같은 명령을 실행합니다.
+> [!IMPORTANT]
+> 기본 설치는 Codex의 `hooks.json`에 세션을 자동 연결하는 `SessionStart` 훅을 추가합니다. Codex에서 `/hooks`로 명령을 검토하고 신뢰한 뒤 **새 세션**을 시작하세요. 이미 열린 대화는 [수동 연결](#sessions)을 사용하세요.
 
-기본 설치는 Codex의 `hooks.json`에 이 터미널과 세션 ID를 연결하는 `SessionStart` 훅을 추가합니다. **Codex에서 `/hooks`를 열어 해당 명령을 검토하고 신뢰한 뒤 새 세션을 시작하세요.** 이미 실행 중인 세션은 아래의 수동 연결을 사용할 수 있습니다. Codex를 사용하지 않거나 수동 연결만 원하면 `python3 install.py --no-codex-hook`으로 설치하세요. 별도 프로필 경로는 `--app-home`, `--codex-home`으로 지정합니다. 조회하는 Codex는 실행 중인 세션과 같은 `CODEX_HOME`과 CLI를 사용해야 합니다.
+<details>
+<summary><strong>수동 설치 옵션 · 업데이트 · 원래 레이아웃으로 돌아가기</strong></summary>
 
-## 사용
+- 자동 연결 훅을 추가하지 않으려면 첫 설치 명령으로 `python3 install.py --no-codex-hook`을 사용하세요.
+- 현재 레이아웃에 Spaces와 Agents 블록이 없다면 `python3 install.py --layout main`으로 기본 레이아웃을 사용하세요.
+- 설치기는 개인 레이아웃 `agent-browser`를 별도로 만듭니다. Herdr 레이아웃 선택기에서 원래 레이아웃과 **Agent Browser** 사이를 전환할 수 있습니다.
+- 설치 위치는 `HERDR_APP_HOME`, `$XDG_CONFIG_HOME/herdr-app`, `~/.config/herdr-app` 순으로 결정합니다. 모드는 `mods/agent-browser/`, 레이아웃은 `layouts/agent-browser.json`에 설치됩니다. 다른 프로필은 `--app-home`과 `--codex-home`으로 지정하세요.
+- Herdr를 업데이트한 뒤 기본 화면이 보이면 **Agent Browser**를 다시 선택하세요. 모드 자체를 업데이트하려면 새 배포본에서 설치기를 다시 실행하세요. 같은 Herdr 프로필을 사용하면 즐겨찾기와 저장한 캐릭터를 이어서 쓸 수 있습니다.
 
-![Herdr의 같은 Codex 세션 아래 activity_test와 activity_count가 동시에 작업 중인 화면](docs/images/herdr-concurrent-subagents.png)
+[Herdr 레이아웃 및 모드 문서](https://github.com/herdrdev/herdr-app/blob/master/docs/mods.md#layouts-and-mods)
 
-위 화면은 두 서브에이전트가 각각 화면 테스트와 기능 구현을 맡았을 때 캡처했습니다.
+</details>
 
-Space 이름 옆의 **☆**를 누르면 에이전트 트리와 함께 사이드바 위 **즐겨찾기**에 고정됩니다. 다시 **★**를 누르면 원래 목록 순서로 돌아갑니다. 이름을 바꾸거나 앱을 재시작해도 고정 상태가 유지됩니다. 열린 Space만 표시되며, **나머지 Spaces**는 제목을 눌러 한꺼번에 접을 수 있습니다.
+<a id="characters"></a>
+## 🎨 나만의 캐릭터 만들기
 
-에이전트가 답변이나 승인을 기다리면 **요청중**, 작업이 끝나면 **완료**로 표시합니다. 연결된 세션에서는 어댑터가 확인한 입력 요청도 반영합니다. 마지막 공개 답변의 한국어·영어 질문은 문장 표현을 보고 판단하기 때문에 일부 표현은 감지되지 않을 수 있습니다.
+1. **AI 관리 → ＋ 캐릭터**에서 이름과 초상화를 선택하고 **저장**하세요. 이미 실행 중인 에이전트는 아래쪽 **Agents**에서 캐릭터 오른쪽 <kbd>⋯</kbd>를 누르면 됩니다.
+2. 원하는 Space 옆 <kbd>＋</kbd>를 누르고 저장한 캐릭터를 선택하세요. 그 Space의 새 탭에서 실행되며, 다른 프로젝트로 옮겨도 이름과 레벨이 이어집니다.
+3. 별도로 키우고 싶다면 **새 캐릭터로 실행** 아래에서 AI 이름을 선택하세요. 기존 대화를 재개할 때는 해당 세션에 저장한 캐릭터가 우선합니다.
 
-1. **Space 행의 ＋**를 누르고 AI를 선택하면 그 Space의 새 탭에서 실행됩니다. 사이드바 상단의 **＋**는 새 Space를 만듭니다.
-2. **AI 관리 → AI 추가**에서 표시 이름, 실행 명령, 서브에이전트 어댑터를 저장합니다. 실행 명령에는 따옴표로 묶은 인수 또는 JSON 문자열 배열을 쓸 수 있습니다. 예를 들어 `codex --model "모델명"`은 세 개의 인수로 전달됩니다. 쉘 확장이 필요한 명령은 실행 스크립트로 등록하세요.
-3. **터미널 이름**을 누르면 해당 터미널로 이동합니다. 독립된 화면이 없는 Herdr 자식 터미널은 미리보기로 열립니다. **내부 서브에이전트**를 누르면 그 자식의 최근 공개 메시지와 도구 활동이 열립니다. 화살표로 Space와 터미널의 작업 목록을 접고 펼칠 수 있습니다.
-4. 기존 터미널은 행 오른쪽의 **연결**에서 AI와 세션을 지정합니다. 이미 연결된 터미널은 **⋯**를 누르면 같은 창이 열립니다.
+![AI 관리에서 캐릭터를 만들고 Codex 로컬 토큰 집계를 설정하는 화면과, 다른 Space에서 저장한 캐릭터를 불러오는 화면](docs/images/herdr-character-launch.png)
 
-### 에이전트가 실행한 프로세스
+기본 초상화는 **여우, 부엉이, 고양이, 새싹, 토끼, 로봇** 여섯 가지입니다. **내 이미지 선택**으로 PNG나 JPEG를 불러올 수도 있습니다. 파일은 최대 5 MB, 가로와 세로는 각각 4,096픽셀까지 지원합니다. 선택한 이미지는 Herdr 앱 홈의 `data/agent-browser/portraits/`에 복사됩니다.
 
-로컬 에이전트 행의 **프로세스**를 누르면 해당 에이전트의 실행 중인 프로세스와 PID를 확인할 수 있습니다. 실행 머신은 목록 위에 표시합니다. **종료**는 `SIGTERM`, **강제 종료**는 `SIGKILL`을 선택한 PID에 보냅니다. 확인을 누르면 소유 관계와 프로세스가 같은지 다시 검사합니다.
+같은 캐릭터를 여러 탭에서 사용하면 이름과 이미지 변경이 모든 탭에 반영됩니다. 저장한 캐릭터를 불러오는 기능은 로컬 Space에서 지원합니다.
 
-목록은 창이 열려 있을 때 갱신하며, OS에서 해당 에이전트의 자식 관계를 확인할 수 있는 작업을 표시합니다. 부모와 분리된 뒤에도 사이드바에서 시작한 에이전트의 실행 식별자를 OS에서 읽을 수 있으면 표시합니다. 원격 에이전트나 별도 데몬에 맡긴 작업은 이 목록에서 조회할 수 없습니다.
+<a id="xp"></a>
+## ✨ 토큰과 레벨
 
-### 기존 Codex 세션 연결
+**1,000토큰마다 1 XP**를 받습니다. 캐릭터의 <kbd>⋯</kbd>에서 누적 토큰, 다음 레벨까지 남은 XP, 함께한 일수를 확인하세요.
 
-1. 연결할 부모 터미널의 **Codex 대화 입력창**에 `/status`를 입력합니다.
-2. 상태 화면의 **Session** 항목에서 하이픈이 포함된 ID 전체를 복사합니다. 탭으로 표시되는 버전에서는 **Session** 탭을 여세요.
-3. Herdr에서 같은 터미널의 **연결**을 누릅니다. **Codex**를 선택하고 **세션 ID**에 붙여 넣은 뒤 **연결**을 누릅니다.
+| | Lv.1 | Lv.2 | Lv.3 | Lv.4 | Lv.5 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| 누적 XP | 0 | 100 | 400 | 900 | 1,600 |
+| 누적 토큰 | 0 | 10만 | 40만 | 90만 | 160만 |
 
-![Herdr 세션 연결 창에서 Codex를 선택했을 때 보이는 세션 ID 입력란과 연결 버튼](docs/images/herdr-session-connect.png)
+첫 화면의 루나는 **125만 토큰**으로 **1,250 XP**를 모았습니다. Lv.4와 Lv.5 사이의 절반에 도달했고, **350 XP**를 더 모으면 Lv.5가 됩니다.
 
-### 지원 어댑터
+여러 세션에서 같은 캐릭터를 쓰면 세션마다 확인한 최대 누적값을 한 번씩만 더합니다. 대화를 다시 열어도 이전 사용량이 중복 적립되지 않습니다. **함께한 일수**는 확인한 세션 시작일이나 처음 관측한 시점부터 계산합니다. 저장한 캐릭터는 오래 함께한 순서로 표시합니다.
 
-| 어댑터 | 동작 |
-|---|---|
-| Codex | 지정한 부모 스레드의 자손을 조회합니다. 공유 데몬에 접근할 수 있으면 라이브 상태를 읽고, 독립 서버로 조회할 때는 마지막에 기록된 턴 상태를 사용합니다. 비정상 종료 직후에는 기록이 늦을 수 있습니다. |
-| Claude Code | `AI 관리`에서 이름 `Claude Code`, 명령 `claude`, 어댑터 `Claude Code`를 등록합니다. 사이드바에서 실행할 때만 세션 전용 플러그인(`--plugin-dir`)으로 추적 훅을 불러옵니다. 기존 Claude 설정 파일 경로와 인수는 그대로 전달됩니다. 자식의 시작·종료·작업 설명, 공개 메시지와 도구 이름을 표시합니다. 기존 로컬 세션은 남아 있는 기록으로 복원하며, 확인할 수 없는 상태는 ‘상태 미확인’으로 표시합니다. |
-| 터미널만 | 등록한 CLI와 `hc run`으로 시작한 실제 자식 터미널을 보여줍니다. |
-| 외부 어댑터 | 사용자가 지정한 로컬 실행 파일이 다른 AI의 자식 관계와 활동을 제공합니다. |
+> [!TIP]
+> **Codex에서 XP가 오르지 않나요?** 먼저 [세션 연결](#sessions)을 확인하세요. 연결 후에도 사용량이 비어 있으면 **AI 관리 → Codex 로컬 토큰 집계**에서 **꺼짐**을 눌러 켜세요. 기본값은 꺼짐입니다. 이 옵션을 켜면 공식 조회값이 없을 때만 연결된 세션의 로컬 기록에서 ID와 최근 토큰 누계를 읽습니다.
 
-로컬 Space의 펼친 작업 트리와 열린 상세 화면은 약 4초마다 갱신합니다. 원격 Space에서는 Herdr의 터미널과 부모·자식 관계를 사용할 수 있습니다. 내부 스레드 조회와 훅은 로컬 머신용입니다.
+Claude Code는 부모 세션의 응답별 토큰을 중복 없이 합산합니다. 사용량을 확인할 수 없는 동안에는 기존 XP가 유지됩니다.
 
-## 다른 AI 연결
+<a id="sessions"></a>
+## 🌳 세션 연결과 하위 작업
 
-**외부 어댑터**를 선택한 뒤 실행 권한이 있는 파일의 절대 경로를 입력하세요. 어댑터는 호출마다 표준 입력에서 JSON 한 개를 받고 표준 출력으로 JSON 한 개를 반환합니다. 세션은 사이드바의 **연결**에서 지정합니다.
+**트리**를 열면 같은 Space에서 실행한 AI마다 별도의 터미널과 하위 작업이 보입니다. 아래 예시에서 루나는 레이아웃 점검과 접근성 테스트를 동시에 진행합니다. 모카의 기존 Codex 대화를 연결하려면 **테스트 실행** 행의 **연결**을 누릅니다.
+
+![상세 트리에서 루나의 내부 작업 두 개와 모카의 연결 버튼을 확인하고, 세션 연결 창에 Codex 세션 ID를 입력하는 예시](docs/images/herdr-session-tree.png)
+
+1. 연결할 **부모 터미널**의 Codex 입력창에서 `/status`를 실행합니다.
+2. **Session** 항목이나 탭에서 하이픈을 포함한 ID 전체를 복사합니다.
+3. Herdr에서 해당 **터미널 행 → 연결 → Codex**를 선택하고 **세션 ID**에 붙여 넣은 뒤 **연결**을 누릅니다. 이미 연결된 터미널은 행 오른쪽 <kbd>⋯</kbd>에서 바꿀 수 있습니다.
+
+| 누르는 곳 | 동작 |
+| --- | --- |
+| Spaces 제목 옆 <kbd>＋</kbd> | 새 Space를 만듭니다. |
+| 개별 Space 옆 <kbd>＋</kbd> | 해당 Space에서 AI나 저장한 캐릭터를 실행합니다. |
+| 터미널 이름 | 해당 터미널로 이동합니다. 독립 화면이 없는 자식 터미널은 미리보기로 열립니다. |
+| 내부 서브에이전트 이름 | 해당 작업의 최근 공개 메시지와 도구 활동을 표시합니다. |
+| 터미널 행의 **프로세스** | 로컬 에이전트가 실행한 작업과 PID를 보여줍니다. |
+
+<details>
+<summary><strong>프로세스 종료와 상태 갱신 방식</strong></summary>
+
+프로세스 창 상단에 실행 머신이 표시됩니다. **종료**는 `SIGTERM`, **강제 종료**는 `SIGKILL`을 사용합니다. 확인을 누르면 선택한 PID와 소유 관계를 다시 검사합니다. 부모와 분리된 작업도 사이드바에서 시작한 에이전트의 실행 식별자가 남아 있으면 표시할 수 있습니다. 원격 머신이나 별도 데몬에 맡긴 작업은 조회할 수 없습니다.
+
+Herdr 창이 보일 때 연결된 로컬 세션과 열린 상세 화면을 약 4초마다 최대 3개씩 순환 조회합니다. 토큰은 첫 조회와 상태 전환 시점에 요청하며, 작업 중에는 약 30초, 그 외에는 약 2분 간격으로 다시 요청합니다. 마지막 공개 답변에서 한국어와 영어 질문을 추정하므로 일부 응답 요청은 누락될 수 있습니다.
+
+</details>
+
+<a id="adapters"></a>
+## 🔌 AI와 어댑터
+
+Codex는 기본으로 등록됩니다. 다른 AI는 **AI 관리 → ＋ AI 추가**에서 표시 이름, 실행 명령, 어댑터를 저장하세요. 명령은 `codex --model "모델명"`처럼 따옴표가 있는 문자열이나 JSON 문자열 배열로 입력할 수 있습니다. 셸 확장이 필요하면 별도 실행 스크립트를 등록하세요.
+
+| 어댑터 | 연결 방법과 지원 범위 |
+| --- | --- |
+| **Codex** | 같은 CLI와 `CODEX_HOME`을 사용하세요. 실험적 App Server를 통해 연결된 부모 스레드의 자손을 조회합니다. 공유 데몬이 없으면 마지막 턴 기록을 사용하므로 비정상 종료 직후에는 상태가 늦게 반영될 수 있습니다. |
+| **Claude Code** | 명령에 `claude`를 입력하고 Claude Code 어댑터를 선택하세요. 사이드바에서 시작한 세션만 전용 플러그인을 사용합니다. 기존 설정과 인수는 유지하며 세션 이벤트는 Herdr 앱 홈의 `data/agent-browser/claude/`에 저장합니다. |
+| **터미널만** | 등록한 CLI와 `hc run`으로 시작한 자식 터미널을 표시합니다. |
+| **외부 어댑터** | 직접 만든 로컬 실행 파일에서 작업 관계, 상태, 활동 기록과 선택적 XP 데이터를 받습니다. |
+
+원격 Space에서는 Herdr가 제공하는 터미널과 부모·자식 관계를 표시합니다. 내부 스레드 조회와 세션 훅은 로컬 머신에서 동작합니다.
+
+<details>
+<summary><strong>외부 어댑터의 JSON 요청과 응답 예시</strong></summary>
+
+실행 권한이 있는 파일의 절대 경로를 등록하고 터미널의 **연결**에서 세션을 지정하세요. 외부 어댑터는 로그인한 사용자의 권한으로 실행됩니다. 호출마다 표준 입력에서 JSON 한 개를 읽습니다.
 
 ```json
 {"version":1,"session":"root-session","detail":null}
 ```
+
+표준 출력으로 JSON 한 개를 반환합니다.
 
 ```json
 {
@@ -72,15 +150,20 @@ Space 이름 옆의 **☆**를 누르면 에이전트 트리와 함께 사이드
     {"id":"worker-1","parent":"root-session","title":"테스트 실패 원인 조사","status":"working"},
     {"id":"worker-2","parent":"worker-1","title":"회귀 테스트 확인","status":"done"}
   ],
-  "detail":[]
+  "detail": [],
+  "totalTokens": 1250000
 }
 ```
 
-자식 행을 클릭하면 `detail`에 그 자식 ID가 들어옵니다. 어댑터는 요청한 세션의 자손인지 확인한 후 `detail` 배열에 사람이 읽을 활동 기록을 문자열로 반환하세요. 각 노드에 선택적으로 `task` 문자열을 추가하면 사이드바의 두 번째 줄에 작업 설명이 나타납니다. 지원 상태는 `working`, `blocked`, `idle`, `done`, `error`, `unknown`입니다. 최상위 에이전트가 사용자 응답을 기다리는 동안에는 응답 객체에 `"rootStatus": "blocked"`를 포함하고, 요청이 해소되면 이 필드를 생략하세요. 조회에 실패하면 0이 아닌 종료 코드를 반환하세요.
+- 자식 행을 누르면 요청의 `detail`에 그 자식 ID가 들어갑니다. 해당 세션의 자손인지 확인한 뒤 응답의 `detail`에 사람이 읽을 활동 기록을 문자열 배열로 담으세요.
+- 노드의 `task` 문자열은 사이드바 두 번째 줄에 표시됩니다. 상태는 `working`, `blocked`, `idle`, `done`, `error`, `unknown`을 지원합니다.
+- 부모가 사용자 응답을 기다리는 동안에만 최상위에 `"rootStatus": "blocked"`를 넣으세요. 조회 실패 시 0이 아닌 종료 코드를 반환하세요.
+- 선택 필드 `totalTokens`에는 세션의 누적 토큰 수를 정수로, `startedAt`에는 세션 시작 시각을 Unix 밀리초로 보냅니다. 모르는 값은 생략하세요.
 
-Codex 어댑터는 로컬 App Server를 읽고, Claude 어댑터는 Herdr 앱 홈의 `data/agent-browser/claude/` 아래에 로컬 세션 이벤트를 저장하고 해당 세션의 기록을 읽습니다. 외부 어댑터는 로그인 사용자의 권한으로 실행됩니다.
+</details>
 
-## 개발과 배포
+<details>
+<summary><strong>개발 · 테스트 · 배포</strong></summary>
 
 ```sh
 python3 -m unittest discover -s tests
@@ -88,4 +171,6 @@ node --test tests/*.test.mjs
 python3 scripts/package.py
 ```
 
-설치용 파일은 `dist/herdr-agent-browser.zip`입니다. 이 저장소를 GitHub에 연결하면 push와 pull request에서 테스트를 실행합니다. `v0.1.0` 같은 버전 태그를 올리면 GitHub Actions가 테스트를 거쳐 ZIP을 GitHub Release에 첨부합니다.
+설치 파일은 `dist/herdr-agent-browser.zip`에 생성됩니다. [GitHub Actions](https://github.com/SeongMyeong/herdr_customize_for_me/actions/workflows/release.yml)는 push와 pull request에서 테스트와 패키징을 실행합니다. `v0.1.0` 형식의 버전 태그를 올리면 검증한 ZIP을 [GitHub Releases](https://github.com/SeongMyeong/herdr_customize_for_me/releases)에 첨부합니다.
+
+</details>

@@ -350,7 +350,41 @@ def _transcripts(project, session):
             yield agent, path
 
 
-def snapshot(session: str, detail: Optional[str] = None) -> dict:
+def _root_tokens(path, session):
+    # The tail used by _rows is not a cumulative total. Only scan for usage
+    # when requested, and count the final update for each assistant message.
+    if not path or path.is_symlink() or not path.is_file():
+        return None
+    messages = {}
+    try:
+        with path.open('rb') as stream:
+            for line in stream:
+                if b'"usage"' not in line:
+                    continue
+                try:
+                    row = json.loads(line)
+                except (ValueError, RecursionError):
+                    continue
+                if (not isinstance(row, dict) or row.get('sessionId') != session or row.get('agentId')
+                        or row.get('isSidechain') or row.get('isMeta') or row.get('isCompactSummary')
+                        or row.get('type') != 'assistant'):
+                    continue
+                message = row.get('message')
+                if not isinstance(message, dict) or message.get('role') != 'assistant':
+                    continue
+                ident, usage = message.get('id'), message.get('usage')
+                if not isinstance(ident, str) or not ident or not isinstance(usage, dict):
+                    continue
+                counts = (usage.get('input_tokens'), usage.get('output_tokens'),
+                          usage.get('cache_creation_input_tokens', 0), usage.get('cache_read_input_tokens', 0))
+                if all(type(n) is int and n >= 0 for n in counts):
+                    messages[ident] = sum(counts)
+    except OSError:
+        return None
+    return sum(messages.values()) if messages else None
+
+
+def snapshot(session: str, detail: Optional[str] = None, usage=True) -> dict:
     """Return children for this session and public activity for the selected id."""
     result = {'nodes': [], 'detail': []}
     if not _id(session):
@@ -376,6 +410,10 @@ def snapshot(session: str, detail: Optional[str] = None) -> dict:
                 entry['status'] = 'done'
 
     root_path = project / (session + '.jsonl') if project else None
+    if usage and not detail:
+        total = _root_tokens(root_path, session)
+        if total is not None:
+            result['totalTokens'] = total
     if any(_reply_state(root_path, session, None, state.get('root', {}))):
         result['rootStatus'] = 'blocked'
     for agent, entry in agents.items():

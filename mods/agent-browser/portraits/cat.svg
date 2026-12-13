@@ -1,0 +1,15 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="80" height="80" viewBox="0 0 80 80">
+  <rect width="80" height="80" rx="19" fill="#316162"/>
+  <circle cx="40" cy="44" r="32" fill="#488982"/>
+  <path d="M21 76q2-18 19-18t19 18" fill="#34314b" stroke="#1c1e37" stroke-width="3"/>
+  <path d="M25 63q15 10 30 0" stroke="#fc7771" stroke-width="7"/>
+  <circle cx="40" cy="71" r="4" fill="#ffe187"/>
+  <path d="M11 36Q10 7 16 10L31 21Q40 19 49 21L64 10Q70 7 69 36Q80 64 40 64Q0 64 11 36Z" fill="#393550" stroke="#191c38" stroke-width="3.6"/>
+  <path d="M16 18 25 25 16 29Zm48 0-9 7 9 4Z" fill="#f58c9c"/>
+  <path d="M35 26q4 8 11 3-7 11-11-3Z" fill="#ffdc75"/>
+  <g fill="#93f5c8"><ellipse cx="26" cy="42" rx="6.5" ry="8"/><ellipse cx="54" cy="42" rx="6.5" ry="8"/></g>
+  <path d="M26 38v8m28-8v8" stroke="#171731" stroke-width="4" stroke-linecap="round"/>
+  <path d="M36 48h8l-4 5Z" fill="#ff9cad"/>
+  <path d="M33 53q3 5 7-1 4 6 7 1M17 49 6 47m11 7L7 56m56-7 11-2m-11 7 10 2" fill="none" stroke="#fce6d9" stroke-width="2" stroke-linecap="round"/>
+  <path d="M39 5l2 5 5 2-5 2-2 5-2-5-5-2 5-2Z" fill="#ffe18d"/>
+</svg>

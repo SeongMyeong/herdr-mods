@@ -79,7 +79,8 @@ export function groupSpaces(spaces, agents, terminals, profiles, panes = []) {
   const records = new Map();
   const live = terminals.filter(t => t.state === "live" || t.state === undefined);
   const byAddress = new Map(live.map(t => [t.address, t]));
-  const byAgent = new Map(agents.map(a => [a.address, a]));
+  const inactive = new Set(terminals.filter(t => t.state && t.state !== "live").map(t => t.address));
+  const byAgent = new Map(agents.filter(a => !inactive.has(a.address)).map(a => [a.address, a]));
   for (const address of new Set([...byAddress.keys(), ...byAgent.keys()])) {
     const term = byAddress.get(address) || {address};
     const agent = byAgent.get(address);
@@ -93,7 +94,7 @@ export function groupSpaces(spaces, agents, terminals, profiles, panes = []) {
       isAgent: Boolean(agent || profile || pane?.program?.agent || term.program?.agent),
       processProgram: agent?.app || term.report?.app || profile?.argv[0] || term.program?.key,
       title: agent?.pane_name || pane?.name || term.name || agent?.title || profile?.name || term.program?.name || address,
-      status: terminalStatus(term, agent, pane) };
+      focused: Boolean(agent?.focused || pane?.focused), status: terminalStatus(term, agent, pane) };
     records.set(address, row);
   }
   function owner(row) {

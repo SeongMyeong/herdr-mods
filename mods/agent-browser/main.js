@@ -1,12 +1,14 @@
-import { View, div } from "gpui-kit";
+import { View, div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { spaces, agents, terminals, panes, run, checking, window, exec, appHome, props, theme, shared, setShared } from "herdr";
 import { groupSpaces, childRows } from "./model.js";
-import { profiles, text, hint, button, line, column, open, close } from "./controls.js";
+import { profiles, usageKey, text, hint, button, line, column, open, close } from "./controls.js";
 import { Forms } from "./forms.js";
 import { ProcessView } from "./process-view.js";
+import { observe, sessionKey } from "./characters.js";
+import { badge, party } from "./party.js";
 
-const statusText = {working:"작업 중", blocked:"요청중", idle:"대기", done:"완료", error:"오류", unknown:"상태 미확인"};
+const treeKey = "agent-browser.tree.v1";
 const keyOf = (row, detail = "") => JSON.stringify([row.address, row.session, row.profile.id,
   row.term.labels?.["agent-browser.run"] || "", row.profile.adapter, row.profile.argv[0], row.profile.executable || "", detail]);
 const rootKey = row => "t:" + row.address;
@@ -14,13 +16,15 @@ const spaceKey = s => "s:" + s.id;
 const groups = () => groupSpaces(spaces(), agents(), terminals(), profiles(), panes());
 const pinKey = "agent-browser.pinned-spaces.v1";
 const otherSection = "section:other-spaces";
+const treeIndent = 14;
+const disclosureWidth = 18;
 function pinnedIds() {
   const saved = shared(pinKey);
   return new Set(Array.isArray(saved) ? saved : []);
 }
-function spaceSections() {
+function spaceSections(all) {
   const pinned = [], others = [], saved = pinnedIds();
-  for (const group of groups()) (saved.has(group.space.id) ? pinned : others).push(group);
+  for (const group of all) (saved.has(group.space.id) ? pinned : others).push(group);
   return {pinned, others};
 }
 function togglePin(spaceId) {
@@ -30,13 +34,16 @@ function togglePin(spaceId) {
   setShared(pinKey, [...saved]);
 }
 function canRead(row) { return Boolean(row.session && row.profile && !row.address.includes("/")); }
-function badge(status) {
-  const s = statusText[status] ? status : "unknown";
-  return text(statusText[s], 10).text_color(theme()[s === "error" ? "blocked" : s] || theme().dim);
-}
 function nameButton(id, label, action, tip = label) {
   return div().id(id).flex_1().min_w(0).truncate().text_size(12.5).cursor_pointer()
     .hover(s => s.text_color(theme().accent)).tooltip(tip).on_click(action).child(label);
+}
+function treeIcon(name, color) {
+  return svg("mods/agent-browser/icons/" + name + ".svg").w(15).h(15).flex_none().text_color(color);
+}
+function disclosure(id, folded, action, label) {
+  return button(id, folded ? "▸" : "▾", action, label + (folded ? " 펼치기" : " 접기"))
+    .w(disclosureWidth).px(0).flex_none().text_center();
 }
 function walk(roots, fn) {
   for (const row of roots) if (fn(row) !== false) walk(row.children,fn);
@@ -46,6 +53,7 @@ export default class AgentBrowser extends View {
   init(_props, cx) {
     this.p = props() || {};
     this.folded = new Set();
+    this.tree = !!shared(treeKey);
     this.cache = new Map();
     this.loading = new Set();
     if (this.p.mode === "processes") this.processes = new ProcessView(this.p);
@@ -59,22 +67,38 @@ export default class AgentBrowser extends View {
     }
   }
 
-  requests() {
+  requests(all = groups()) {
     const records = [];
     const detail = this.p.mode === "detail";
-    const {pinned, others} = spaceSections();
-    const hideOthers = !detail && pinned.length > 0 && this.folded.has(otherSection);
-    for (const {space, roots} of (hideOthers ? pinned : pinned.concat(others))) {
-      if (!detail && this.folded.has(spaceKey(space))) continue;
+    for (const {roots} of all) {
       walk(roots, row => {
         if (canRead(row) && (!detail || (row.address === this.p.address && row.session === this.p.session && row.profile.id === this.p.profileId))) {
           records.push({row, detail:detail ? this.p.nodeId : ""});
         }
-        // The collapsed row itself still shows a live status badge.
-        return detail || !this.folded.has(rootKey(row));
       });
     }
     return records;
+  }
+
+  activity(row) {
+    const cached = canRead(row) ? this.cache.get(keyOf(row)) : null;
+    const list = cached?.data ? childRows(cached.data.nodes,row.session) : [];
+    const working = list.filter(node => node.status === "working").length;
+    // New work clears the previous turn's cached request immediately.
+    const waiting = cached?.data?.rootStatus === "blocked" && row.status !== "error" &&
+      (row.status !== "working" || cached.hostStatus === "working");
+    return {cached,list,working,status:waiting ? "blocked" : row.status};
+  }
+
+  jump(item) {
+    // A tab can move, finish or be rebound between rendering and clicking.
+    for (const {space, roots} of groups()) {
+      walk(roots, row => {
+        if (!row.isAgent || row.address !== item.row.address || sessionKey(row) !== sessionKey(item.row)) return;
+        if (run("space.select",{id:space.id})?.error) return;
+        run(row.hasPane ? "pane.focus" : "terminal.peek", {terminal:row.address});
+      });
+    }
   }
 
   poll(cx) {
@@ -83,7 +107,13 @@ export default class AgentBrowser extends View {
       return;
     }
     if (checking() || window()?.visible === false) return;
-    const wanted = this.requests();
+    const all = groups();
+    if (!this.p.mode) {
+      const seen = [];
+      for (const group of all) walk(group.roots,row => { if (row.isAgent) seen.push({row}); });
+      observe(seen);
+    }
+    const wanted = this.requests(all);
     const current = new Set(wanted.map(x => keyOf(x.row,x.detail)));
     for (const key of this.cache.keys()) if (!current.has(key)) this.cache.delete(key);
     // Start the least recently checked roots first when several Spaces are expanded.
@@ -92,15 +122,22 @@ export default class AgentBrowser extends View {
       const key = keyOf(row,detail);
       if (this.loading.size >= 3) break;
       if (this.loading.has(key)) continue;
+      const previous = this.cache.get(key);
+      const local = row.profile.adapter === "codex" && shared(usageKey) === true;
+      const usage = !detail && (!previous?.usageAt || previous.local !== local || previous.hostStatus !== row.status ||
+        Date.now() - previous.usageAt >= (row.status === "working" ? 30000 : 120000));
       this.loading.add(key);
       cx.spawn(async cx => {
         let result;
         try {
-          const r = await exec("python3", [appHome() + "/mods/agent-browser/bridge.py", "snapshot",
-            row.profile.adapter, row.session, detail, row.profile.adapter === "codex" ? row.profile.argv[0] : row.profile.executable || ""], {timeout:15000});
+          const args = [appHome() + "/mods/agent-browser/bridge.py", "snapshot", row.profile.adapter,
+            row.session, detail, row.profile.adapter === "codex" ? row.profile.argv[0] : row.profile.executable || ""];
+          if (usage) args.push(local ? "local-usage" : "usage");
+          const r = await exec("python3", args, {timeout:15000});
           if (r.code !== 0) throw new Error((r.stderr || r.stdout || "어댑터 조회 실패").trim());
           const data = JSON.parse(r.stdout);
-          result = {data, hostStatus:row.status};
+          if (!detail && row.isAgent) observe([{row,totalTokens:data.totalTokens,startedAt:data.startedAt}]);
+          result = {data, hostStatus:row.status, local, usageAt:usage ? Date.now() : previous?.usageAt};
         } catch (e) {
           result = {error:String(e.message || e).slice(0,350)};
         } finally {
@@ -120,18 +157,18 @@ export default class AgentBrowser extends View {
 
   terminalRows(row, depth, remote) {
     const rows = [], key = rootKey(row), folded = this.folded.has(key);
-    const t = theme(), padding = 4 + Math.min(depth,5) * 11;
+    const t = theme(), padding = this.tree ? 11 + Math.min(depth,5) * treeIndent : 10;
     const body = line().pl(padding).pr(3).h(28).flex_none().rounded(4).hover(s => s.bg(t.hover));
     const connectable = !remote && profiles().some(p => p.enabled && p.adapter !== "none");
     const expand = row.children.length || canRead(row);
-    if (expand) body.child(button("fold-" + key, folded ? "▸" : "▾", (_e,cx) => this.toggle(key,cx), "하위 작업 펼치기 또는 접기"));
-    else body.child(div().w(17));
+    if (expand) body.child(disclosure("fold-" + key, folded, (_e,cx) => this.toggle(key,cx), "하위 작업"));
+    else body.child(div().w(disclosureWidth).flex_none());
+    const icon = row.isAgent ? (depth ? "subagent" : "agent") : "terminal";
+    if (this.tree) body.child(treeIcon(icon, icon === "agent" ? t.foreground : t.muted));
     const focus = () => run(row.hasPane ? "pane.focus" : "terminal.peek", {terminal:row.address});
-    const cached = canRead(row) ? this.cache.get(keyOf(row)) : null;
-    // New work clears the previous turn's cached request immediately.
-    const waiting = cached?.data?.rootStatus === "blocked" && row.status !== "error" &&
-      (row.status !== "working" || cached.hostStatus === "working");
-    body.child(nameButton(key, row.title, focus, row.title + " · " + row.address)).child(badge(waiting ? "blocked" : row.status));
+    const {cached,list,working,status} = this.activity(row);
+    body.child(nameButton(key, row.title, focus, row.title + " · " + row.address)).child(badge(status));
+    if (working) body.child(text(working + "개 작업 중",10).text_color(t.muted).tooltip("작업 중인 내부 서브에이전트 수"));
     if (row.isAgent && row.processProgram && !remote && !row.address.includes("/") && row.term.state === "live") {
       body.child(button("processes-" + key, "프로세스", () => open("processes", {
         address:row.address, program:row.processProgram, title:row.title,
@@ -149,7 +186,6 @@ export default class AgentBrowser extends View {
       if (entry?.error) rows.push(hint(entry.error).pl(padding+17).text_color(t.blocked));
       else if (!entry) rows.push(hint("작업 조회 중…").pl(padding+17));
       else {
-        const list = childRows(entry.data.nodes,row.session);
         for (const node of list) {
           const id = key + "/" + node.id;
           const title = node.title || node.id;
@@ -160,8 +196,10 @@ export default class AgentBrowser extends View {
           const link = v_flex().id(id).flex_1().min_w(0).cursor_pointer().on_click(openRecord)
             .tooltip(task || title).child(text(title).truncate());
           if (task) link.child(hint(task).truncate());
-          rows.push(line().pl(padding + 18 + Math.min(node.depth,5)*11).h(task ? 40 : 25).flex_none()
-            .child(text("└",10).text_color(t.dim)).child(link).child(badge(node.status)));
+          const indent = padding + disclosureWidth + 6 + (Math.min(node.depth,5) + 1) * treeIndent;
+          const sub = line().pl(this.tree ? indent : 34).h(task ? 40 : 25).flex_none();
+          if (this.tree) sub.child(treeIcon("subagent", t.muted));
+          rows.push(sub.child(link).child(badge(node.status)));
         }
         if (!list.length) rows.push(hint("내부 서브에이전트 없음").pl(padding+17));
       }
@@ -188,12 +226,18 @@ export default class AgentBrowser extends View {
     const t = theme();
     const section = v_flex().id(pinned ? "pinned-spaces" : "space-tree").min_h(0);
     const list = (limited ? section.max_h("45%") : section.flex_1()).overflow_y_scrollbar();
-    for (const {space,roots} of items) {
-      const key = spaceKey(space), folded = this.folded.has(key);
-      list.child(line().px(3).h(31).flex_none().rounded(5).bg(space.active ? t.selected : t.chrome)
-        .child(button("toggle-"+key,folded ? "▸" : "▾",(_e,cx) => this.toggle(key,cx), "Space 펼치기 또는 접기"))
-        .child(nameButton(key,space.name || space.folder || space.id,() => run("space.select",{id:space.id})))
-        .child(button("pin-"+key, pinned ? "★" : "☆", () => togglePin(space.id), pinned ? "즐겨찾기 해제" : "즐겨찾기에 고정"))
+    if (limited && !this.tree && items.every(group => !this.folded.has(spaceKey(group.space)))) {
+      list.h(items.length*31);
+    }
+    for (const {space,roots,running} of items) {
+      const key = spaceKey(space), toggled = this.folded.has(key);
+      const folded = this.tree ? toggled : !toggled;
+      const entry = line().px(3).h(31).flex_none().rounded(5).bg(space.active ? t.selected : t.chrome)
+        .child(disclosure("toggle-"+key,folded,(_e,cx) => this.toggle(key,cx), "Space"));
+      if (this.tree) entry.child(treeIcon(folded ? "folder" : "folder-open",t.accent));
+      entry.child(nameButton(key,space.name || space.folder || space.id,() => run("space.select",{id:space.id})));
+      if (running) entry.child(text("● " + running,11).text_color(t.working).tooltip("작업 중인 에이전트 수"));
+      list.child(entry.child(button("pin-"+key, pinned ? "★" : "☆", () => togglePin(space.id), pinned ? "즐겨찾기 해제" : "즐겨찾기에 고정"))
         .child(button("new-"+key,"＋",() => open("launch",{spaceId:space.id}), "이 Space에서 AI 실행")));
       if (!folded) {
         for (const row of roots) list.children(this.terminalRows(row,0,Boolean(space.machine)));
@@ -208,16 +252,33 @@ export default class AgentBrowser extends View {
     if (this.processes) return this.processes.render();
     if (this.p.mode === "detail") return this.detail();
     const c = column().bg(theme().chrome).p(6);
-    c.child(line().child(text("Spaces",14).font_semibold().flex_1()).child(button("manage","AI 관리",() => open("profiles")))
+    const top = v_flex().flex_1().min_h(0).gap(4);
+    top.child(line().h(29).flex_none().child(text("Spaces",14).font_semibold().flex_1())
+      .child(button("tree-mode",this.tree ? "간단히" : "트리", (_e,cx) => {
+        this.tree = !this.tree;
+        this.folded.clear();
+        setShared(treeKey,this.tree);
+        cx.notify();
+      },"간단한 목록과 상세 트리 전환"))
+      .child(button("manage","AI 관리",() => open("profiles")))
       .child(button("new-space","＋",() => run("space.new"),"Space 만들기")));
-    const {pinned, others} = spaceSections();
-    if (!pinned.length) return c.child(this.spaceList(others, false));
-    const folded = this.folded.has(otherSection);
-    c.child(hint("즐겨찾기")).child(this.spaceList(pinned, true, others.length > 0 && !folded));
-    if (others.length) {
-      c.child(button("fold-other-spaces", (folded ? "▸ " : "▾ ") + "나머지 Spaces", (_e,cx) => this.toggle(otherSection,cx)));
-      if (!folded) c.child(this.spaceList(others, false));
+    const all = groups(), items = [];
+    for (const group of all) {
+      group.running = 0;
+      walk(group.roots, row => {
+        if (!row.isAgent) return;
+        const {status,working} = this.activity(row);
+        if (status === "working") group.running++;
+        items.push({space:group.space,row,status,working});
+      });
     }
-    return c;
+    const {pinned,others} = spaceSections(all);
+    const folded = pinned.length > 0 && this.folded.has(otherSection);
+    if (pinned.length) top.child(hint("즐겨찾기")).child(this.spaceList(pinned, true, others.length > 0 && !folded));
+    if (others.length) {
+      if (pinned.length) top.child(button("fold-other-spaces", (folded ? "▸ " : "▾ ") + "나머지 Spaces", (_e,cx) => this.toggle(otherSection,cx)));
+      if (!folded) top.child(this.spaceList(others, false));
+    }
+    return c.child(top).child(party(items,item => this.jump(item)));
   }
 }

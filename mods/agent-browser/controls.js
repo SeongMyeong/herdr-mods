@@ -4,6 +4,7 @@ import { theme, openOverlay, props, closeOverlay, shared } from "herdr";
 import { defaultProfiles } from "./model.js";
 
 export const storeKey = "agent-browser.providers.v1";
+export const usageKey = "agent-browser.codex-local-usage.v1";
 export const profiles = () => shared(storeKey) ?? defaultProfiles;
 export const text = (value, size = 12) => div().text_size(size).child(String(value));
 export const hint = value => text(value, 11.5).text_color(theme().muted);

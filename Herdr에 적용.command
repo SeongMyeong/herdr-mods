@@ -12,7 +12,7 @@ if [[ ! -x "$app_cli" ]]; then
   print -u2 "Herdr 앱을 찾을 수 없습니다. Herdr를 설치한 뒤 다시 실행하세요."
   exit 1
 fi
-app_profile="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+app_profile="${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app}"
 
 if ! "$app_cli" status >/dev/null 2>&1; then
   open -a Herdr

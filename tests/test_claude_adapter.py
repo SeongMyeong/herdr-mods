@@ -261,3 +261,17 @@ class ClaudeAdapterTests(unittest.TestCase):
         self.assertEqual(self.adapter.snapshot('s')['nodes'][0]['status'], 'blocked')
         self.adapter.record(self.event('SubagentStop', agent_id='w', prompt_id='two'))
         self.assertEqual(self.adapter.snapshot('s')['nodes'][0]['status'], 'done')
+
+    def test_root_usage_deduplicates_streamed_messages_and_ignores_subagents(self):
+        path = self.project / 's.jsonl'
+        def message(ident, tokens, **fields):
+            return dict(type='assistant',sessionId='s', message={'role':'assistant','id':ident,'content':'x',
+                'usage':{'input_tokens':10,'cache_creation_input_tokens':20,
+                         'cache_read_input_tokens':30,'output_tokens':tokens}},**fields)
+        records = [message('x',1), message('x',5), message('y',2), message('z',90,agentId='sub'),
+                   message('q',999,isSidechain=True),message('bad',-1)]
+        path.write_text(''.join(json.dumps(r)+'\n' for r in records) + '{"incomplete":')
+        result = self.adapter.snapshot('s')
+        self.assertEqual(result.get('totalTokens'), 127)
+        self.assertEqual(self.adapter.snapshot('s').get('totalTokens'),127)
+        self.assertNotIn('totalTokens',self.adapter.snapshot('s','sub'))

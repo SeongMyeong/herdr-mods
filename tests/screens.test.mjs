@@ -11,6 +11,11 @@ const key = "agent-browser.providers.v1";
 const jobs = [];
 const cx = {timer:{every(){},after(){}}, notify(){}, spawn(fn){jobs.push(fn(cx));}};
 function view(mode={}) { state.props = mode; const v = new Browser(); v.init(mode,cx); return v; }
+function treeView() {
+  const screen = view();
+  if (!state.shared["agent-browser.tree.v1"]) click(screen,"tree-mode");
+  return screen;
+}
 function elements(el) { return typeof el === "object" && el ? [el,...el.items.flatMap(elements)] : []; }
 function click(screen, id) {
   const b = elements(screen.render()).find(el => el.identifier === id);
@@ -36,7 +41,7 @@ test("register a custom AI, launch into the chosen Space, view its children and 
     "agent-browser.session":JSON.stringify(["external","","root"])}},
     {address:"t2",parent:"t1",state:"live"}];
   state.data = {nodes:[{id:"child",parent:"root",title:"Reviewer",task:"Run tests",status:"working"},{id:"second",parent:"root",title:"Fixer",activity:"Updating tests",status:"working"}],detail:["Testing widgets"]};
-  const screen = view();
+  const screen = treeView();
   screen.poll(cx); await Promise.all(jobs.splice(0));
   assert.ok(texts(screen.render()).includes("Run tests"));
   assert.ok(texts(screen.render()).includes("Updating tests"));
@@ -55,7 +60,7 @@ test("pinning an open Space keeps its tree at the top across renames and view re
   state.spaces = [{id:"s1",name:"Same"}, {id:"s2",name:"Same"}, {id:"s3",name:"Other"}];
   state.terminals = [{address:"t7",state:"live",name:"Review"}];
   state.agents = [{address:"t7",space:"s2"}];
-  let screen = view();
+  let screen = treeView();
   const ids = () => elements(screen.render()).map(el=>el.identifier).filter(Boolean);
   const spacesInOrder = () => ids().filter(id=>id.startsWith("s:"));
   click(screen,"pin-s:s2");
@@ -64,7 +69,7 @@ test("pinning an open Space keeps its tree at the top across renames and view re
   assert.ok(texts(pins).includes("Review"));
   assert.deepEqual(state.calls, []);
   state.spaces[1].name = "Renamed";
-  screen = view();
+  screen = treeView();
   assert.equal(spacesInOrder()[0],"s:s2");
   click(screen,"fold-other-spaces");
   assert.deepEqual(spacesInOrder(),["s:s2"]);
@@ -82,7 +87,7 @@ test("a reported input request wins over an unread completion, including for a f
   state.agents = [{address:"t",space:"s",app:"codex",status:"done"}];
   state.terminals = [{address:"t",state:"live",status:"blocked",
     labels:{"agent-browser.session":JSON.stringify(["codex","","session"])}}];
-  const screen = view();
+  const screen = treeView();
   assert.ok(texts(screen.render()).includes("요청중"));
   state.terminals[0].status = "idle";
   assert.ok(texts(screen.render()).includes("완료"));
@@ -96,6 +101,78 @@ test("a reported input request wins over an unread completion, including for a f
   state.data = {nodes:[],detail:[]};
   screen.poll(cx); await Promise.all(jobs.splice(0));
   assert.ok(texts(screen.render()).includes("완료"));
+});
+
+test("a connected terminal counts its working provider descendants even when folded", async () => {
+  state.shared = {};
+  state.spaces = [{id:"s", name:"Project"}];
+  state.agents = [{address:"t", space:"s", app:"codex", status:"working"}];
+  state.terminals = [
+    {address:"t", state:"live", labels:{"agent-browser.session":JSON.stringify(["codex","","root"])}},
+    {address:"shell", parent:"t", state:"live", status:"working"},
+  ];
+  const reviewer = {id:"review", parent:"root", title:"Reviewer", status:"working"};
+  const tester = {id:"test", parent:"review", title:"Tester", status:"working"};
+  state.data = {nodes:[
+    reviewer, tester,
+    {id:"finished", parent:"root", status:"done"},
+    {id:"waiting", parent:"root", status:"blocked"},
+    {id:"unrelated", parent:"other-root", status:"working"},
+  ], detail:[]};
+  const screen = treeView();
+  const countsOnRoot = () => {
+    const row = elements(screen.render()).find(el => el.items.some(child => child.identifier === "t:t"));
+    assert.ok(row, "connected terminal row");
+    return texts(row).filter(label => /^\d+개 작업 중$/.test(label));
+  };
+  screen.poll(cx); await Promise.all(jobs.splice(0));
+  assert.deepEqual(countsOnRoot(), ["2개 작업 중"]);
+  assert.ok(texts(screen.render()).includes("Tester"));
+  click(screen,"fold-t:t");
+  assert.ok(!texts(screen.render()).includes("Tester"));
+  assert.deepEqual(countsOnRoot(), ["2개 작업 중"]);
+  reviewer.status = "done";
+  screen.poll(cx); await Promise.all(jobs.splice(0));
+  assert.deepEqual(countsOnRoot(), ["1개 작업 중"]);
+  tester.status = "done";
+  screen.poll(cx); await Promise.all(jobs.splice(0));
+  assert.deepEqual(countsOnRoot(), []);
+});
+
+test("the sidebar keeps Space and agent icons distinct when their child rows are folded", async () => {
+  state.shared = {};
+  state.spaces = [{id:"demo", name:"Project"}];
+  state.agents = [{address:"parent", space:"demo", app:"codex"}, {address:"worker", space:"demo"}];
+  state.terminals = [
+    {address:"parent", state:"live", labels:{"agent-browser.session":JSON.stringify(["codex","","root"])}},
+    {address:"worker", parent:"parent", state:"live"},
+    {address:"shell", state:"live", labels:{"herdr.space":"demo"}, program:{shell:true}},
+  ];
+  state.data = {nodes:[
+    {id:"review", parent:"root", title:"Reviewer", status:"working"},
+    {id:"tests", parent:"root", title:"Tester", status:"working"},
+  ], detail:[]};
+  const screen = treeView();
+  screen.poll(cx); await Promise.all(jobs.splice(0));
+  const iconsFor = (id) => {
+    const row = elements(screen.render()).find(el =>
+      el.items.some(child => child.identifier === id || child.identifier?.endsWith(id) && id.startsWith("/")));
+    assert.ok(row, "row " + id);
+    return elements(row).map(el => el.svgPath?.split("/").at(-1)).filter(Boolean);
+  };
+  assert.deepEqual(iconsFor("s:demo"), ["folder-open.svg"]);
+  assert.deepEqual(iconsFor("t:parent"), ["agent.svg"]);
+  assert.deepEqual(iconsFor("t:worker"), ["subagent.svg"]);
+  assert.deepEqual(iconsFor("t:shell"), ["terminal.svg"]);
+  assert.deepEqual(iconsFor("/review"), ["subagent.svg"]);
+  assert.deepEqual(iconsFor("/tests"), ["subagent.svg"]);
+
+  click(screen,"fold-t:parent");
+  assert.deepEqual(iconsFor("t:parent"), ["agent.svg"]);
+  assert.ok(!texts(screen.render()).includes("Reviewer"));
+  click(screen,"toggle-s:demo");
+  assert.deepEqual(iconsFor("s:demo"), ["folder.svg"]);
+  assert.ok(!elements(screen.render()).some(el => el.identifier === "t:parent"));
 });
 
 test("the process dialog queries only the selected local agent and confirms a specific PID", async t => {
@@ -115,7 +192,7 @@ test("the process dialog queries only the selected local agent and confirms a sp
     return {code:0, stdout:""};
   };
   t.after(() => { delete state.exec; });
-  const screen = view();
+  const screen = treeView();
   const ids = elements(screen.render()).map(el => el.identifier);
   assert.ok(ids.includes("processes-t:t3"));
   assert.ok(!ids.includes("processes-t:ssh/t4"));
@@ -130,4 +207,219 @@ test("the process dialog queries only the selected local agent and confirms a sp
   assert.ok(!state.calls.some(([,args]) => args?.[1] === "process-stop"));
   click(dialog,"confirm-process-stop"); await Promise.all(jobs.splice(0));
   assert.ok(!texts(dialog.render()).includes("node vite"));
+});
+
+const part = (screen,id) => elements(screen.render()).find(el => el.identifier === id);
+const cards = screen => elements(screen.render()).map(el => el.identifier).filter(id => id?.startsWith("card-"));
+function partyFixture() {
+  state.shared = {}; state.calls = []; state.panes = [];
+  state.spaces = [{id:"s1", name:"Alpha"}, {id:"s2", name:"Beta"}];
+  state.agents = [
+    {address:"t1",space:"s1",app:"codex",status:"idle",title:"Docs"},
+    {address:"t2",space:"s2",app:"codex",status:"working",title:"Tests"},
+    {address:"t3",space:"s2",app:"codex",status:"blocked",title:"API"},
+  ];
+  state.terminals = state.agents.map(a => ({address:a.address,state:"live",
+    labels:{"agent-browser.session":JSON.stringify(["codex","","session-" + a.address])}}));
+  state.terminals.push({address:"shell",state:"live",status:"working",program:{shell:true},labels:{"herdr.space":"s1"}});
+  state.data = {nodes:[],detail:[]};
+}
+async function flush() { await Promise.all(jobs.splice(0)); }
+
+test("compact Spaces and the live roster stay independent, including folded unpinned Spaces", async () => {
+  partyFixture();
+  const screen = view();
+  assert.ok(!part(screen,"t:t2"), "Spaces starts flat");
+  assert.deepEqual(cards(screen), ["card-t2","card-t3","card-t1"]);
+  assert.ok(texts(part(screen,"card-t2")).includes("Beta"));
+  assert.ok(texts(part(screen,"card-t2")).includes("Tests"));
+  assert.ok(texts(screen.render()).includes("작업 중 1"));
+  assert.ok(texts(screen.render()).includes("요청중 1"));
+  click(screen,"pin-s:s1"); click(screen,"fold-other-spaces");
+  assert.ok(!part(screen,"s:s2"));
+  click(screen,"card-t2");
+  assert.deepEqual(state.calls.slice(-2),[["space.select",{id:"s2"}],["pane.focus",{terminal:"t2"}]]);
+  state.data = {nodes:[{id:"helper",parent:"session-t2",status:"working"}],detail:[]};
+  screen.poll(cx); await flush();
+  assert.ok(texts(screen.render()).includes("서브 1"));
+  assert.ok(texts(screen.render()).includes("작업 중 1"));
+  state.agents[0].status = "working";
+  state.agents[1].status = "done";
+  assert.deepEqual(cards(screen), ["card-t1","card-t3","card-t2"]);
+  click(screen,"active-only");
+  assert.deepEqual(cards(screen), ["card-t1","card-t3","card-t2"], "helper still running");
+  state.data.nodes = [];
+  screen.poll(cx); await flush();
+  assert.deepEqual(cards(screen), ["card-t1","card-t3"]);
+  click(screen,"fold-other-spaces"); click(screen,"toggle-s:s2");
+  assert.ok(part(screen,"t:t2"));
+  assert.ok(!elements(part(screen,"space-tree")).some(el => el.svgPath));
+});
+
+test("stale agent links cannot jump to a recycled terminal, pane-less agents preview", () => {
+  partyFixture();
+  state.terminals.push({address:"kid",state:"live",parent:"t1",program:{agent:true},status:"working"});
+  const screen = view();
+  click(screen,"card-kid");
+  assert.deepEqual(state.calls.slice(-2), [["space.select",{id:"s1"}],["terminal.peek",{terminal:"kid"}]]);
+  const old = part(screen,"card-t1");
+  state.terminals[0].labels["agent-browser.session"] = JSON.stringify(["codex","","changed"]);
+  state.calls = [];
+  old.click({},cx);
+  assert.deepEqual(state.calls,[]);
+  state.terminals[0].state = "exited";
+  assert.ok(!part(screen,"card-t1"));
+});
+
+test("a saved portrait belongs to one agent and follows it on the next launch", async t => {
+  partyFixture();
+  const screen = view();
+  const portrait = id => elements(part(screen,"card-" + id)).find(el => el.imagePath).imagePath;
+  const other = portrait("t2");
+  click(screen,"customize-t1");
+  const editor = view(state.calls.at(-1)[1].props);
+  editor.form.name.set("루나");
+  click(editor,"portrait-fox");
+  click(editor,"save-character");
+  assert.ok(texts(part(screen,"card-t1")).includes("루나"));
+  assert.match(portrait("t1"), /fox\.svg$/);
+  assert.equal(portrait("t2"), other);
+  const launcher = view({mode:"launch",spaceId:"s2"});
+  const saved = elements(launcher.render()).find(el => el.identifier?.startsWith("summon-"));
+  assert.ok(texts(saved).includes("루나"));
+  saved.click({},cx);
+  const [action,args] = state.calls.at(-1);
+  assert.equal(action, "tab.new");
+  assert.equal(args.space, "s2");
+  const hero = args.argv.at(-1);
+  assert.match(hero,/^[a-f0-9]+$/);
+  state.terminals[1].labels["agent-browser.character"] = hero;
+  assert.ok(texts(part(screen,"card-t2")).includes("루나"));
+  state.picked = ["/fixture/icon.png"];
+  state.exec = () => ({code:0,stdout:JSON.stringify({path:"data/agent-browser/portraits/" + "a".repeat(64) + ".png"})});
+  t.after(() => { delete state.exec; delete state.picked; });
+  click(screen,"customize-t1");
+  const edit = view(state.calls.at(-1)[1].props);
+  click(edit,"pick-portrait"); await flush();
+  click(edit,"save-character");
+  assert.match(portrait("t1"), /portraits\/[a-f0-9]{64}\.png$/);
+  assert.equal(portrait("t2"), portrait("t1"));
+});
+
+test("token totals level a character once across refresh, restart, and session resume", async () => {
+  partyFixture();
+  const screen = view();
+  state.data.totalTokens = 100000;
+  screen.poll(cx); await flush();
+  assert.ok(texts(part(screen, "card-t1")).includes("Lv.2"));
+  click(screen,"customize-t1");
+  const edit = view(state.calls.at(-1)[1].props);
+  edit.form.name.set("루나");
+  click(edit,"save-character");
+  const launcher = view({mode:"launch",spaceId:"s2"});
+  elements(launcher.render()).find(el => el.identifier?.startsWith("summon-")).click({},cx);
+  const id = state.calls.at(-1)[1].argv.at(-1);
+  state.terminals[0].labels["agent-browser.character"] = id;
+  state.data.totalTokens = 50000;
+  const resumed = view();
+  resumed.poll(cx); await flush();
+  assert.ok(texts(part(resumed, "card-t1")).includes("Lv.2"));
+  state.data.totalTokens = 100000;
+  for (let i=0; i<4; i++) { resumed.poll(cx); await flush(); }
+  assert.ok(texts(part(resumed, "card-t1")).includes("Lv.2"));
+  state.terminals[0].labels["agent-browser.session"] = JSON.stringify(["codex","","new"]);
+  state.data.totalTokens = 300000;
+  resumed.poll(cx); await flush();
+  assert.ok(texts(part(resumed, "card-t1")).includes("Lv.3"));
+  delete state.data.totalTokens;
+  resumed.poll(cx); await flush();
+  assert.ok(texts(part(resumed, "card-t1")).includes("Lv.3"));
+});
+
+test("usage reads are requested for a connected agent, then throttled until a status change", async () => {
+  partyFixture();
+  const screen = view();
+  const queries = () => state.calls.filter(([cmd,args]) => cmd==="python3" && args[3]==="session-t2");
+  screen.poll(cx); await flush();
+  assert.equal(queries().at(-1)[1].at(-1),"usage");
+  screen.poll(cx); await flush();
+  assert.equal(queries().length,2);
+  assert.notEqual(queries().at(-1)[1].at(-1),"usage");
+  state.agents[1].status = "done";
+  screen.poll(cx); await flush();
+  assert.equal(queries().at(-1)[1].at(-1),"usage");
+});
+
+test("all selectable portraits resolve to packaged mod images", async () => {
+  const {readFile} = await import("node:fs/promises");
+  const {portraits,portrait} = await import("../mods/agent-browser/characters.js");
+  for (const key of Object.keys(portraits)) {
+    const file = new URL("../" + portrait(key,38).imagePath,import.meta.url);
+    assert.ok((await readFile(file)).length > 0);
+  }
+});
+
+test("Space stays ahead of the task title and the live agent name for narrow sidebars", () => {
+  partyFixture();
+  state.agents[1].title = "Long task ".repeat(15);
+  const labels = texts(part(view(),"card-t2"));
+  assert.equal(labels[0], "Beta");
+  assert.ok(labels.includes("Codex"));
+  assert.ok(labels.includes(state.agents[1].title));
+});
+
+test("activity-only keeps the header in place and exposes an empty running count", () => {
+  partyFixture();
+  state.agents.forEach(a => a.status = "idle");
+  const screen = view();
+  click(screen,"active-only");
+  assert.deepEqual(cards(screen),[]);
+  assert.ok(texts(screen.render()).includes("작업 중 0"));
+  assert.ok(part(screen,"agent-party"));
+  click(screen,"active-only");
+  assert.equal(cards(screen).length,3);
+});
+
+test("customize a new character before launching it and edit it without a live terminal", () => {
+  partyFixture();
+  const manager = view({mode:"profiles"});
+  click(manager, "new-character-codex");
+  let editor = view(state.calls.at(-1)[1].props);
+  editor.form.name.set("모카");
+  click(editor,"portrait-owl"); click(editor,"save-character");
+  const managerAgain = view({mode:"profiles"});
+  const saved = elements(managerAgain.render()).find(el => el.identifier?.startsWith("edit-character-"));
+  assert.ok(texts(saved).includes("모카"));
+  saved.click({},cx);
+  editor = view(state.calls.at(-1)[1].props);
+  editor.form.name.set("리뷰"); click(editor,"save-character");
+  const launch = view({mode:"launch",spaceId:"s2"});
+  assert.ok(texts(launch.render()).includes("리뷰"));
+  assert.ok(!texts(launch.render()).includes("모카"));
+  assert.equal(elements(launch.render()).filter(el => el.imagePath?.endsWith("/owl.svg")).length,1);
+});
+
+test("fresh agents get distinct portraits until the available set is exhausted", async () => {
+  partyFixture();
+  for (let i=0; i<3; i++) state.terminals[i].labels["agent-browser.session"] = JSON.stringify(["codex","","session-"+(i*6+11)]);
+  const screen = view();
+  screen.poll(cx); await flush();
+  const images = screen => elements(screen.render()).filter(el=>el.imagePath).map(el=>el.imagePath);
+  assert.equal(new Set(images(screen)).size,3);
+  assert.deepEqual(images(view()),images(screen));
+});
+
+test("Codex file fallback stays off until enabled and changes take effect at the next poll", async () => {
+  partyFixture();
+  const screen = view();
+  const manager = view({mode:"profiles"});
+  const query = () => state.calls.filter(([cmd,args]) => cmd==="python3" && args[3]==="session-t2").at(-1)[1];
+  screen.poll(cx); await flush();
+  assert.equal(query().at(-1),"usage");
+  click(manager,"local-usage");
+  screen.poll(cx); await flush();
+  assert.equal(query().at(-1),"local-usage");
+  click(manager,"local-usage");
+  screen.poll(cx); await flush();
+  assert.equal(query().at(-1),"usage");
 });

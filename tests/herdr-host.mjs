@@ -7,6 +7,7 @@ export const setShared = (key,value) => { state.shared[key] = value; };
 export const theme = () => ({}), checking = () => false, window = () => ({visible:true});
 export const appHome = () => "/fixture/herdr", closeOverlay = () => {};
 export const run = (...args) => { state.calls.push(args); };
+export const pickFiles = async () => state.picked || null;
 export const openOverlay = options => { state.calls.push(["overlay",options]); };
 export const exec = async (...args) => {
   state.calls.push(args);
@@ -14,7 +15,7 @@ export const exec = async (...args) => {
 };
 export const hc = async args => { state.calls.push(["hc",args]); return {code:0}; };
 export class View {}
-const fluent = new Set("p px py pl pr h w size_full w_full flex_1 flex_none min_h max_h min_w gap items_center overflow_y_scrollbar text_size text_color bg font_semibold cursor_pointer hover tooltip rounded truncate border_1 border_color".split(" "));
+const fluent = new Set("p px py pl pr h w size size_full w_full flex_1 flex_none min_h max_h min_w max_w gap items_center overflow_y_scrollbar overflow_hidden text_size text_color text_center bg font_semibold cursor_pointer hover tooltip rounded truncate border_1 border_color border_t opacity loop".split(" "));
 function element() {
   const value = {items:[]};
   const self = new Proxy(value,{get(target,key) {
@@ -29,5 +30,7 @@ function element() {
   return self;
 }
 export const v_flex = element, h_flex = element, div = element;
+export const svg = path => Object.assign(element(), {svgPath:path});
+export const image = path => Object.assign(element(), {imagePath:path});
 export const InputState = {new: ({value}) => ({value:()=>value, set(v) { value = v; }})};
 export const Input = {new: element};

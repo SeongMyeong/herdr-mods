@@ -7,9 +7,14 @@ MOD = ROOT / 'mods' / 'agent-browser'
 if __name__ == '__main__':
     archive = ROOT / 'dist' / 'herdr-agent-browser.zip'
     archive.parent.mkdir(exist_ok=True)
-    release_files = [ROOT / 'README.md', ROOT / 'install.py', ROOT / 'Herdr에 적용.command',
-                     ROOT / 'docs/images/herdr-concurrent-subagents.png', ROOT / 'docs/images/herdr-session-connect.png']
-    release_files.extend(sorted(p for p in MOD.rglob("*") if p.suffix in {'.py', '.js', '.json'}))
+    release_files = [ROOT / 'README.md', ROOT / 'install.py', ROOT / 'Herdr에 적용.command']
+    release_files.extend(ROOT / 'docs/images' / name for name in (
+        'herdr-banner.svg', 'herdr-agent-party.png', 'herdr-character-launch.png', 'herdr-session-tree.png',
+    ))
+    release_files.extend(sorted(
+        path for path in MOD.rglob("*")
+        if path.suffix in {'.py', '.js', '.json', '.svg'} and path != MOD / 'jsconfig.json'
+    ))
     with ZipFile(archive, 'w', compression=ZIP_DEFLATED) as bundle:
         for path in release_files:
             bundle.write(path, Path('herdr-agent-browser') / path.relative_to(ROOT))

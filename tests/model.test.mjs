@@ -53,3 +53,8 @@ test("terminal and pane request signals outrank done, and historical reports do 
   assert.equal(status({status:"done", report:{state:"blocked",kind:"question"}}),"done");
   assert.equal(status({report:{state:"blocked",kind:"permission"}}),"blocked");
 });
+
+test("an exited terminal cannot be counted from a stale agent report", () => {
+  const [{roots}] = groupSpaces([{id:"s"}],[{address:"t",space:"s",status:"working"}],[{address:"t",state:"exited"}],providers);
+  assert.equal(roots.length,0);
+});
