@@ -38,6 +38,73 @@ def labels_for(address):
     return terminal_for(address).get('labels') or {}
 
 
+def codex_target(terminal):
+    foreground = terminal.get('foreground') or {}
+    if (terminal.get('state') != 'live' or foreground.get('name') != 'codex'
+            or not foreground.get('pid') or not foreground.get('cwd')):
+        return None
+    labels = terminal.get('labels') or {}
+    token = labels.get(KEY + 'run', '')
+    field = 'session.' + token if token else 'session'
+    return foreground['pid'], foreground['cwd'], terminal.get('title') or '', token, field, labels.get(KEY + field)
+
+
+def _title_matches(title, name):
+    # Codex shows "[status glyph] thread name | folder". Never match a
+    # substring of another thread's name or the folder suffix.
+    # A waiting prompt alternates its indicator ahead of the normal title.
+    header, _, body = title.partition(' | ')
+    if header.startswith('[') and ']' in header and ' | ' in body:
+        title = body
+    if title == name or title.startswith(name + ' | '):
+        return True
+    glyph, space, rest = title.partition(' ')
+    return bool(space and glyph and not any(c.isalnum() for c in glyph)
+                and (rest == name or rest.startswith(name + ' | ')))
+
+
+def sync_codex(addresses, threads):
+    """Resolve a one-to-one match, then recheck the terminal before labeling."""
+    matches = {}
+    changed = []
+    for address in set(addresses):
+        if not re.fullmatch(r't[0-9a-z]+', address):
+            continue
+        try:
+            term = terminal_for(address)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+        target = codex_target(term)
+        if not target or term.get('address') != address:
+            continue
+        _, cwd, title, *_ = target
+        candidates = [t['id'] for t in threads if t['cwd'] == cwd and _title_matches(title, t['name'])]
+        if len(candidates) == 1:
+            matches.setdefault(candidates[0], []).append((address, target))
+    for session, terminals in matches.items():
+        if len(terminals) != 1:
+            continue
+        (address, target), = terminals
+        pid, _, _, token, field, old = target
+        binding = ['codex', token, session, pid]
+        try:
+            if old:
+                prior = json.loads(old)
+                # Three-field bindings include explicit user choices. Only
+                # replace a binding previously managed by discovery.
+                if (not isinstance(prior, list) or len(prior) != 4 or prior[:2] != binding[:2]
+                        or type(prior[3]) is not int or prior == binding):
+                    continue
+            current = terminal_for(address)
+            if current.get('address') != address or codex_target(current) != target:
+                continue
+            label(address, {field: compact(binding)})
+            changed.append(address)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+    return sorted(changed)
+
+
 def process_action(address, program, stop=None):
     import processes
     if not re.fullmatch(r't[0-9a-z]+', address) or not program:
@@ -71,6 +138,14 @@ def hook(adapter, event):
         return
     token = os.environ.get('HERDR_BROWSER_RUN', '')
     field = 'session.' + token if token else 'session'
+    if adapter == 'codex' and (event.get('cwd') or not token):
+        # A shared Codex daemon can inherit the *first* client's terminal ID.
+        # Ignore stale addresses and leave existing/manual bindings alone.
+        target = codex_target(terminal_for(address))
+        if not target or target[1] != event.get('cwd') or target[3] != token or target[5]:
+            return
+        label(address, {field: compact([adapter, token, session, target[0]])})
+        return
     if token:
         labels = labels_for(address)
         if labels.get(KEY + 'run') != token:
@@ -162,6 +237,9 @@ def main(args):
         print(compact(snapshot(args[0], args[1], args[2] or None, args[3], usage)))
     elif action == 'history':
         print(compact(history(*args)))
+    elif action == 'sync-codex':
+        import codex_adapter
+        print(compact(sync_codex(args[1:], codex_adapter.live_sessions(args[0]))))
     elif action == 'process-list':
         print(compact(process_action(*args)))
     elif action == 'process-stop':

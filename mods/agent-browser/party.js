@@ -6,8 +6,23 @@ import { book, character, collection, portrait } from "./characters.js";
 import { previewCard, waitLabel } from "./preview.js";
 
 const activeKey = "agent-browser.active-only.v1";
-const rank = {working:0,blocked:1,error:2,done:4,idle:5,unknown:6};
+const rank = {working:0,blocked:1,error:2,done:4,idle:4,unknown:5};
 const statuses = {working:"작업 중", blocked:"요청중", idle:"대기", done:"완료", error:"오류", unknown:"상태 미확인"};
+
+const priority = i => Math.min(rank[i.status] ?? rank.unknown, i.working ? 3 : rank.unknown);
+
+function completedAt({row, status}) {
+  // Opening a done agent changes its badge to idle but preserves since.
+  if (status === "idle" && row.term.turn === 0) return 0;
+  const time = row.since ?? row.term.status_ms;
+  return Number.isFinite(time) && time > 0 ? time : 0;
+}
+
+function compareAgents(a,b) {
+  const left = priority(a), right = priority(b);
+  if (left !== right || left !== rank.idle) return left - right;
+  return completedAt(b) - completedAt(a);
+}
 
 export function badge(status) {
   const s = statuses[status] ? status : "unknown";
@@ -66,8 +81,7 @@ export function party(items,jump) {
   header.child(div().flex_1()).child(button("history","기록",() => open("history"),"지난 세션 검색 및 재개").px(3));
   panel.child(header.child(button("active-only",activeOnly ? "전체 " + items.length : "활동만",
     () => setShared(activeKey,!activeOnly), activeOnly ? "전체 에이전트 보기" : "작업 중, 요청중, 오류만 보기")));
-  const priority = i => Math.min(rank[i.status] ?? 6,i.working ? 3 : 6);
-  const visible = items.filter(i => !activeOnly || priority(i) <= 3).sort((a,b) => priority(a)-priority(b));
+  const visible = items.filter(i => !activeOnly || priority(i) <= 3).sort(compareAgents);
   if (!items.length) return panel.flex_none().child(hint("Space 옆 ＋로 AI를 실행하세요.").px(6).py(8));
   const data = book(), saved = collection(data);
   const list = v_flex().id("agent-party").min_h(0).flex_1().overflow_y_scrollbar();

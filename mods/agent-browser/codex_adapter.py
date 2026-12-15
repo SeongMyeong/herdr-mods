@@ -575,6 +575,30 @@ async def _close(process):
         await asyncio.wait_for(process.communicate(), 0.5)
 
 
+async def loaded_roots(request):
+    """Return only the identifying metadata of this account's open parent threads."""
+    from session_history import SESSION_ID
+    loaded = await request("thread/loaded/list", {})
+    ids = [sid for sid in loaded.get("data", []) if isinstance(sid, str) and SESSION_ID.fullmatch(sid)]
+    if loaded.get("nextCursor"):
+        return []  # Don't match on an incomplete set of names.
+    sources = ["cli", "vscode", "appServer"]
+    roots = []
+    for start in range(0, len(ids), 100):
+        batch = ids[start:start + 100]
+        page = await request("thread/list", {"includedThreadIds":batch, "currentAccountOnly":True,
+            "modelProviders":[], "sourceKinds":sources, "useStateDbOnly":True, "limit":100})
+        if page.get("nextCursor"):
+            return []
+        for row in _page(page):
+            if (row.get("id") not in batch or row.get("source") not in sources or row.get("parentThreadId")
+                    or row.get("attachedToThreadId") or row.get("ephemeral")
+                    or not all(isinstance(row.get(k), str) and row[k].strip() for k in ("name", "cwd"))):
+                continue
+            roots.append({k:row[k] for k in ("id", "name", "cwd")})
+    return roots
+
+
 async def history_page(request, cursor):
     from session_history import PAGE_SIZE, entry
     sources = ["cli", "vscode", "appServer"]
@@ -630,3 +654,7 @@ def snapshot(session, detail=None, executable="codex", usage=False):
 
 def history(executable, cursor):
     return asyncio.run(_connected(executable, lambda request: history_page(request, cursor)))
+
+
+def live_sessions(executable):
+    return asyncio.run(_connected(executable, loaded_roots))

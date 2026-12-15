@@ -108,6 +108,33 @@ export default class AgentBrowser extends View {
     }
   }
 
+  syncCodex(rows, cx) {
+    if (this.syncing) return;
+    const byCLI = new Map();
+    for (const {row} of rows) {
+      if (row.profile?.adapter !== "codex" || row.term.state !== "live" || !/^t[0-9a-z]+$/.test(row.address)) continue;
+      const cli = row.profile.argv[0];
+      if (!byCLI.has(cli)) byCLI.set(cli,[]);
+      byCLI.get(cli).push(row.address);
+    }
+    if (!byCLI.size) return;
+    const signature = JSON.stringify([...byCLI]);
+    if (this.synced === signature && Date.now() < this.syncAfter) return;
+    this.synced = signature;
+    this.syncAfter = Date.now() + 20000;
+    this.syncing = true;
+    cx.spawn(async cx => {
+      try {
+        for (const [cli,addresses] of byCLI) {
+          const args = [appHome()+"/mods/agent-browser/bridge.py","sync-codex",cli,...addresses];
+          const result = await exec("python3", args, {timeout:15000});
+          if (result.code === 0 && JSON.parse(result.stdout)?.length) cx.notify();
+        }
+      } catch { /* Discovery is optional. Keep polling already connected terminals. */ }
+      finally { this.syncing = false; }
+    });
+  }
+
   poll(cx) {
     if (this.processes) {
       if (!this.processes.selected) this.processes.update(cx);
@@ -117,8 +144,9 @@ export default class AgentBrowser extends View {
     const all = groups();
     if (!this.p.mode) {
       const seen = [];
-      for (const group of all) walk(group.roots,row => { if (row.isAgent) seen.push({row}); });
+      for (const group of all) walk(group.roots,row => { if (row.isAgent) seen.push({row,remote:group.space.machine}); });
       observe(seen);
+      this.syncCodex(seen.filter(item => !item.remote),cx);
     }
     const wanted = this.requests(all);
     const current = new Set(wanted.map(x => keyOf(x.row,x.detail)));

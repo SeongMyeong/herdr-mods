@@ -55,7 +55,8 @@ export function readSession(term, profile) {
   try {
     const token = label(term,"run");
     const binding = label(term,token ? "session." + token : "session");
-    const [adapter, run, session] = JSON.parse(binding || "null");
+    const [adapter, run, session, pid] = JSON.parse(binding || "null");
+    if (pid && term.foreground?.pid && term.foreground.pid !== pid) return null;
     if (adapter === profile.adapter && run === (label(term,"run") || "") && typeof session === "string" && session) return session;
   } catch { /* No binding on this terminal yet. */ }
   return null;

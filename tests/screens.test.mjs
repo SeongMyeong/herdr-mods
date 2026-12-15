@@ -270,6 +270,39 @@ test("pending input and command approval have distinct cards, without shell text
   assert.doesNotMatch(hover(),/어떤 이름/);
 });
 
+test("completed agents across Spaces stay newest first when opened or reused", () => {
+  partyFixture();
+  const [docs, tests, api] = state.agents;
+  Object.assign(docs, {status:"done", since:1000});
+  Object.assign(tests, {status:"idle", since:3000});
+  Object.assign(api, {status:"working", since:500});
+  const screen = view();
+  assert.deepEqual(cards(screen), ["card-t3","card-t2","card-t1"]);
+  docs.status = "idle";
+  assert.deepEqual(cards(screen), ["card-t3","card-t2","card-t1"]);
+  Object.assign(api, {status:"done", since:4000});
+  assert.deepEqual(cards(screen), ["card-t3","card-t2","card-t1"]);
+  click(screen,"card-t3");
+  api.status = "idle";
+  assert.deepEqual(cards(screen), ["card-t3","card-t2","card-t1"]);
+  Object.assign(docs, {status:"working", since:5000});
+  assert.deepEqual(cards(screen), ["card-t1","card-t3","card-t2"]);
+});
+
+test("idle cards use terminal timestamps as fallback and keep undated or unstarted agents last", () => {
+  partyFixture();
+  state.agents.forEach(a => Object.assign(a, {status:"idle", since:null}));
+  state.agents[1].since = 2000;
+  state.terminals[2].status_ms = 3000;
+  const screen = view();
+  assert.deepEqual(cards(screen), ["card-t3","card-t2","card-t1"]);
+  state.agents[2].since = 2000;
+  assert.deepEqual(cards(screen), ["card-t2","card-t3","card-t1"]);
+  state.agents[0].since = 4000;
+  state.terminals[0].turn = 0;
+  assert.deepEqual(cards(screen), ["card-t2","card-t3","card-t1"]);
+});
+
 test("compact Spaces and the live roster stay independent, including folded unpinned Spaces", async () => {
   partyFixture();
   const screen = view();
@@ -562,4 +595,24 @@ test("closing the window stops a history search after the in-flight page",async 
   click(screen,"close");
   await flush();
   assert.equal(state.calls.at(-1)[1].at(-1),"before");
+});
+
+test("automatic session discovery covers folded local Spaces and leaves remote terminals and shells alone", async () => {
+  partyFixture();
+  state.spaces.push({id:"remote",name:"Other",machine:"remote"});
+  state.agents.push({address:"remote/t55",space:"remote",app:"codex",status:"idle"});
+  state.terminals.push({address:"remote/t55",state:"live"});
+  for (const term of state.terminals) term.labels = {};
+  const screen = view();
+  click(screen,"pin-s:s1"); click(screen,"fold-other-spaces");
+  const syncs = () => state.calls.filter(([cmd,args])=>cmd==="python3" && args[1]==="sync-codex");
+  screen.poll(cx); await flush();
+  assert.equal(syncs().length,1);
+  assert.deepEqual(syncs()[0][1].slice(3).sort(),["t1","t2","t3"]);
+  screen.poll(cx); await flush();
+  assert.equal(syncs().length,1);
+  state.terminals[1].labels["agent-browser.session"]=JSON.stringify(["codex","","connected",100]);
+  state.data={nodes:[],detail:[],totalTokens:860000};
+  screen.poll(cx); await flush();
+  assert.ok(texts(part(screen,"card-t2")).includes("Lv.3"));
 });

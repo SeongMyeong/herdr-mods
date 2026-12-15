@@ -58,3 +58,12 @@ test("an exited terminal cannot be counted from a stale agent report", () => {
   const [{roots}] = groupSpaces([{id:"s"}],[{address:"t",space:"s",status:"working"}],[{address:"t",state:"exited"}],providers);
   assert.equal(roots.length,0);
 });
+
+test("a recycled terminal cannot inherit an automatic Codex binding from a previous foreground process",()=>{
+  const term={foreground:{pid:42},labels:{"agent-browser.session":JSON.stringify(["codex","","id",42])}};
+  assert.equal(readSession(term,providers[0]),"id");
+  term.foreground.pid=43;
+  assert.equal(readSession(term,providers[0]),null);
+  term.labels["agent-browser.session"]=JSON.stringify(["codex","","manual"]);
+  assert.equal(readSession(term,providers[0]),"manual");
+});
