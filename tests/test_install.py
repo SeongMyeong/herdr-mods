@@ -62,17 +62,195 @@ class InstallTests(unittest.TestCase):
         save(self.shared, {"layout": "agent-usage", "other": "keep"})
         save(self.base, sample_layout())
 
-    def cli(self, *args, success=True, env_overrides=None):
+    def cli(self, *args, success=True, env_overrides=None, stdin=""):
         env = dict(os.environ, HOME=str(self.package.parent), HERDR_APP_HOME=str(self.app),
                    CODEX_HOME=str(self.codex), PYTHONDONTWRITEBYTECODE="1")
         env.update(env_overrides or {})
         result = subprocess.run([sys.executable, str(self.script), *args], capture_output=True,
-                                text=True, env=env)
+                                text=True, env=env, input=stdin)
         if success:
             self.assertEqual(0, result.returncode, result.stderr)
         else:
             self.assertNotEqual(0, result.returncode)
         return result
+
+    def file_layout(self, pane="pane"):
+        layout = sample_layout()
+        layout["children"][1]["content"]["pane"] = {"header":{"content":{"mod":pane}}}
+        layout["children"].append({"type":"block", "id":"files", "content":{"mod":"files","props":{"bare":True}}})
+        save(self.base, layout)
+        helper = self.package / "mods/file-path/file-location.js"
+        helper.parent.mkdir(parents=True)
+        helper.write_text("export function editorHeader() {}")
+        for mod, source in {
+            pane: "init() { this.hovered = false; }\n.child(div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd)))",
+            "files": ('function location() {\n}\nconst key = () => JSON.stringify(location());\n'
+                      'v_flex().id("files-tree")\n.child("Files")\n'
+                      'init(_props, cx) {\ncx.timer.every(500, cx => this.refreshIfDue(cx));\n'
+                      'this.saved.set(this.context.key, {});\n'
+                      'for (const entry of this.entries.get(prefix) ?? []) {\n.id(`file-${path}`)\n'),
+        }.items():
+            folder = self.app / "mods" / mod
+            folder.mkdir(parents=True)
+            (folder/"main.js").write_text(source)
+        return layout
+
+    def test_file_location_extends_only_the_cloned_layout_and_compatible_views(self):
+        layout = self.file_layout()
+        self.cli("--features", "all")
+        self.assertEqual(load(self.output)["children"][2]["content"]["mod"], "agent-browser-files",
+                         "Codex preview also works without the optional file-editor mod")
+        editor = self.app / "mods/file-editor"
+        editor.mkdir()
+        (editor/"main.js").write_text('const SHOWN = "file-editor.shown";')
+        original = (self.app / "mods/files/main.js").read_bytes()
+        self.cli()
+        nodes = load(self.output)["children"]
+        self.assertEqual(nodes[1]["content"]["pane"]["header"]["content"]["mod"], "agent-browser-pane")
+        self.assertEqual(nodes[2]["content"], {"mod":"agent-browser-files", "props":{"bare":True}})
+        self.assertEqual(load(self.base), layout)
+        self.assertEqual((self.app / "mods/files/main.js").read_bytes(), original)
+        self.assertIn("if (!checkingInstall()) cx.timer.every", (self.app / "mods/agent-browser-files/main.js").read_text())
+        for name in ("agent-browser-pane","agent-browser-files"):
+            dest = self.app / "mods" / name
+            self.assertIn("./file-location.js", (dest/"main.js").read_text())
+            self.assertEqual(load(dest/"mod.json")["place"], "none")
+        self.cli()
+        (self.app / "mods/files/main.js").write_text("different API")
+        self.cli()
+        self.assertEqual(load(self.output)["children"][2]["content"]["mod"], "files")
+        self.assertFalse((self.app / "mods/agent-browser-files/main.js").exists())
+
+    def test_menu_browser_does_not_install_file_path_even_when_supported(self):
+        self.file_layout()
+        result = self.cli("--menu", stdin="oops\n1\n")
+        self.assertIn("Agent Browser", result.stdout)
+        self.assertIn("File Path", result.stdout)
+        self.assertIn("전체", result.stdout)
+        self.assertTrue(self.hooks.is_file())
+        self.assertTrue((self.installed / "main.js").is_file())
+        self.assertFalse((self.installed / "file-location.js").exists())
+        self.assertFalse((self.app/"mods/agent-browser-files").exists())
+        self.assertEqual(load(self.output)["children"][-1]["content"]["mod"],"files")
+
+    def test_file_path_without_sidebar_or_browser_package_does_not_touch_codex(self):
+        layout = self.file_layout()
+        del layout["children"][0]
+        save(self.base,layout)
+        shutil.rmtree(self.source)
+        self.cli("--features","2")
+        new = load(self.app/"layouts/herdr-custom.json")
+        self.assertEqual(new["children"][1]["content"]["mod"],"agent-browser-files")
+        self.assertFalse(self.codex.exists())
+        self.assertFalse(self.installed.exists())
+        self.assertFalse(self.output.exists())
+
+    def test_add_browser_after_file_path_reuses_layout_and_preserves_other_install(self):
+        layout = self.file_layout()
+        self.cli("--menu",stdin="2\n")
+        output = self.app/"layouts/herdr-custom.json"
+        self.assertEqual(load(output)["children"][0],layout["children"][0])
+        kept = self.app/"mods/agent-browser-files/file-location.js"
+        kept.write_text("local edits")
+        self.cli("--features","agent-browser")
+        self.assertTrue(self.hooks.exists())
+        self.assertEqual(kept.read_text(),"local edits")
+        self.assertEqual(load(output)["children"][2]["content"]["mod"],"agent-browser-files")
+        self.assertEqual(load(output)["children"][0]["children"][1]["children"][0]["content"]["mod"],"agent-browser")
+        self.assertFalse(self.output.exists())
+
+    def test_legacy_upgrade_adds_only_file_path_and_preserves_hook_opt_out(self):
+        self.file_layout()
+        self.cli("--features","1","--no-codex-hook")
+        receipt = self.app/".agent-browser-install.json"
+        old = load(receipt)
+        save(receipt,{k:old[k] for k in ("base","files","format","clicks")})
+        (self.source/"main.js").write_text("unrelated update")
+        self.cli("--features","file-path")
+        self.assertFalse(self.codex.exists())
+        self.assertEqual((self.installed/"main.js").read_text(),"v1\n")
+        self.assertEqual(load(self.output)["children"][2]["content"]["mod"],"agent-browser-files")
+        self.assertEqual(load(receipt)["features"],["agent-browser","file-path"])
+
+    def test_all_multi_and_list_are_driven_by_the_catalog(self):
+        result = self.cli("--list")
+        self.assertIn("agent-browser",result.stdout)
+        self.assertIn("file-path",result.stdout)
+        self.assertFalse(self.output.exists())
+        self.file_layout()
+        self.cli("--menu",stdin="전체\n")
+        first = self.output.read_bytes()
+        self.cli("--features","1,2,1")
+        self.assertEqual(first,self.output.read_bytes())
+        self.assertEqual(len(load(self.hooks)["hooks"]["SessionStart"]),1)
+
+    def test_upgrading_an_old_combined_install_keeps_both_modules(self):
+        self.file_layout()
+        self.cli("--features", "all")
+        path = self.app/".agent-browser-install.json"
+        previous = load(path)
+        save(path,{k:previous[k] for k in ("base","files","format","clicks")})
+        self.cli("--features", "1")
+        self.assertEqual(load(path)["features"],["agent-browser","file-path"])
+        self.assertTrue((self.app/"mods/agent-browser-files/main.js").is_file())
+        self.assertEqual(load(self.output)["children"][2]["content"]["mod"],"agent-browser-files")
+
+    def test_no_install_on_cancel_bad_selection_or_unavailable_file_panels(self):
+        self.cli("--menu",stdin="q\n")
+        self.cli("--features","1,999",success=False)
+        self.assertFalse(self.codex.exists())
+        self.file_layout()
+        save(self.base,sample_layout())
+        self.cli("--features","2",success=False)
+        self.assertFalse((self.app/"layouts/herdr-custom.json").exists())
+        self.assertFalse(self.installed.exists())
+        self.assertFalse(self.hooks.exists())
+
+    def test_activate_checks_only_selected_panels_and_switches_to_the_installed_layout(self):
+        self.file_layout()
+        fake = self.package / "herdr-app"
+        log = self.package / "commands"
+        fake.write_text('#!/bin/sh\necho "$@" >> "$(dirname "$0")/commands"\n'
+                        'if [ "$1" = status ]; then echo \'{"layout":"herdr-custom","errors":[]}\'; fi\n')
+        fake.chmod(0o700)
+        self.cli("--features", "2", "--activate", env_overrides={"HERDR_APP_CLI": str(fake),
+                  "PATH":str(self.package)+":/usr/bin:/bin"})
+        calls = log.read_text().splitlines()
+        self.assertEqual([f"check {self.app.resolve()}/mods/agent-browser-{name}" for name in ("files","pane")],calls[:2])
+        self.assertEqual(calls[2:],["do layout.switch --name herdr-custom","status"])
+
+    def test_main_layout_sheet_header_gets_its_own_compatible_view(self):
+        self.file_layout("sheet-pane")
+        path = self.app / "mods/sheet-pane/main.js"
+        path.write_text(path.read_text().replace("child(folder(p.cwd))",
+            "child(p.branch ? `${folder(p.cwd)} · ${p.branch}` : folder(p.cwd))"))
+        self.cli("--features", "2")
+        text = (self.app / "mods/agent-browser-sheet-pane/main.js").read_text()
+        self.assertIn("editorHeader(p)",text)
+        self.assertNotIn("this.me()",text)
+
+    def test_new_catalog_entry_works_with_next_number_and_all(self):
+        self.file_layout()
+        spec = importlib.util.spec_from_file_location("catalog_fixture", self.script)
+        installer = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(installer)
+
+        def add_clock(app, layout, files, owned, update):
+            if update:
+                files["mods/clock/main.js"] = b"clock"
+                files["mods/clock/mod.json"] = b"{}"
+            layout["children"].append({"type":"block","id":"clock","content":{"mod":"clock"}})
+
+        installer.FEATURES["clock"] = installer.Feature("Clock", "시계", ("clock",), add_clock)
+        selected = installer.selections("3")
+        self.assertEqual(selected, ["clock"])
+        target, mods, enabled = installer.install(self.app,None,None,selected)
+        self.assertEqual(mods, ["clock"])
+        self.assertFalse(self.installed.exists())
+        combined = installer.install(self.app,None,None,installer.selections("all"))
+        self.assertEqual(combined[0], target)
+        self.assertIn("clock",combined[1])
+        self.assertEqual(combined[2], ["agent-browser","file-path","clock"])
 
     def test_uses_the_same_xdg_profile_as_herdr(self):
         config_root = self.package.parent / "xdg"

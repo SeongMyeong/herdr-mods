@@ -1,11 +1,11 @@
 """Build the same installable archive locally and in GitHub Releases."""
 from pathlib import Path
-from zipfile import ZipFile, ZIP_DEFLATED
+from zipfile import ZipFile, ZipInfo, ZIP_DEFLATED
 
 ROOT = Path(__file__).resolve().parents[1]
-MOD = ROOT / 'mods' / 'agent-browser'
+MODS = ROOT / 'mods'
 if __name__ == '__main__':
-    archive = ROOT / 'dist' / 'herdr-agent-browser.zip'
+    archive = ROOT / 'dist' / 'herdr-custom.zip'
     archive.parent.mkdir(exist_ok=True)
     release_files = [ROOT / 'README.md', ROOT / 'install.py', ROOT / 'Herdr에 적용.command']
     release_files.extend(ROOT / 'docs/images' / name for name in (
@@ -13,10 +13,17 @@ if __name__ == '__main__':
         'herdr-preview-history.png',
     ))
     release_files.extend(sorted(
-        path for path in MOD.rglob("*")
-        if path.suffix in {'.py', '.js', '.json', '.svg'} and path != MOD / 'jsconfig.json'
+        path for path in MODS.rglob("*")
+        if path.is_file() and path.suffix in {'.py', '.js', '.json', '.svg'}
+        and path.name != 'jsconfig.json' and not any(p.startswith('.') for p in path.relative_to(MODS).parts)
     ))
     with ZipFile(archive, 'w', compression=ZIP_DEFLATED) as bundle:
         for path in release_files:
-            bundle.write(path, Path('herdr-agent-browser') / path.relative_to(ROOT))
+            member = Path('herdr-custom') / path.relative_to(ROOT)
+            if path.suffix == '.command':
+                info = ZipInfo.from_file(path, member.as_posix())
+                info.external_attr = 0o100755 << 16
+                bundle.writestr(info, path.read_bytes(), compress_type=ZIP_DEFLATED)
+            else:
+                bundle.write(path, member)
     print(archive)

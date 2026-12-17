@@ -226,6 +226,117 @@ function partyFixture() {
 }
 async function flush() { await Promise.all(jobs.splice(0)); }
 
+test("editor header copies the exact path and reveals it in the existing Files panel or Finder", async () => {
+  const {editorHeader, editorFolder, fileEntries, filesTitle} = await import("../mods/file-path/file-location.js");
+  partyFixture();
+  state.focused = {tab:"tab1"};
+  state.spaces[0].active = true;
+  state.layout = {id:"panel",hidden:true,children:[{id:"panel-body",type:"stack",children:[
+    {id:"files",content:{mod:"agent-browser-files"}}
+  ]}]};
+  const pane = {pane:"p1",tab:"tab1",mod:"file-editor"};
+  state.panes = [pane];
+  const path = "/outside/한 글/결과 #1.md";
+  state.shared["file-editor.shown"] = {tab1:{path,on:null}, tab2:{path:"/other/f.txt",on:null}};
+  assert.equal(editorHeader({mod:"shell"}),null);
+  const header = {render:()=>editorHeader(pane)};
+  assert.ok(texts(header.render()).some(s=>s.includes("한 글")));
+  let copied;
+  const context = {...cx, stop_propagation(){}, write_to_clipboard(text){copied=text;}};
+  part(header,"copy-file-path").click({},context);
+  assert.equal(copied,path);
+  part(header,"reveal-in-finder").click({},context);
+  await flush();
+  assert.ok(state.calls.some(([cmd,args])=>cmd==="open" && JSON.stringify(args)===JSON.stringify(["-R","--",path])));
+  assert.equal(editorFolder().cwd,"/outside/한 글");
+  const list = [{name:"other"},{name:"결과 #1.md"}];
+  assert.deepEqual(fileEntries(list,"").map(f=>f.name), ["결과 #1.md","other"]);
+  assert.equal(fileEntries(list,"subfolder"),list);
+  const capped = [{name:"A.md"},{name:"B.md"}];
+  assert.equal(fileEntries(capped,"",false),capped);
+  assert.equal(fileEntries(capped,"",true)[0].name,"결과 #1.md");
+  assert.equal(fileEntries(capped,"",true)[0].selected,true);
+  assert.equal(capped.length,2);
+  const title = {render:()=>filesTitle()};
+  part(title,"toggle-file-root").click({},context);
+  assert.equal(editorFolder(),null);
+  part(header,"reveal-in-files").click({},context);
+  assert.deepEqual(state.calls.slice(-2),[["layout.show",{id:"panel"}],["layout.select",{stack:"panel-body",child:"files"}]]);
+  assert.equal(editorFolder().cwd,"/outside/한 글");
+  state.focused = {tab:"tab2"};
+  assert.equal(editorFolder(),null, "ignore a stale shared path without a live editor");
+  state.panes = [pane,{...pane,tab:"tab2"}];
+  assert.equal(editorFolder().cwd,"/other");
+  state.panes = [];
+  state.focused = null;
+});
+
+test("Codex preview offers a path action and follows the visible P screen without guessing from filenames", async () => {
+  const {editorHeader, editorFolder, filesTitle} = await import("../mods/file-path/file-location.js");
+  partyFixture();
+  state.spaces[0].active = true;
+  state.focused = {tab:"tab1",terminal:"t1"};
+  const pane = {tab:"tab1",terminal:"t1",app:"codex",focused:true};
+  state.panes = [pane];
+  state.terminals[0].rows = 10;
+  const lines = ["report.md         ×","", "# Report", "", "", "", "", "",
+    "esc close · c copy path · p show path · ↑/↓ read · f3 find", ""];
+  const update = () => {state.lines = {t1:lines.map(s=>"terminal   │ "+s)};};
+  update();
+  const header = {render:()=>editorHeader(pane)};
+  assert.equal(editorFolder(),null);
+  assert.ok(part(header,"show-codex-path"));
+  assert.ok(part({render:()=>filesTitle()},"show-codex-path"));
+  assert.deepEqual(state.calls,[]);
+  const button = part(header,"show-codex-path");
+  button.click({}, {...cx,stop_propagation(){}});
+  assert.deepEqual(state.calls[0],["terminal.send_key",{terminal:"t1",keys:"p"}]);
+  lines[2]="File path";
+  lines[4]="/tmp/내 폴더/report.md";
+  lines[8]="p/esc hide path · c copy path";
+  update();
+  assert.equal(editorFolder().cwd,"/tmp/내 폴더");
+  assert.ok(part(header,"reveal-in-finder"));
+  assert.ok(texts(header.render()).some(s=>s.includes("report.md")));
+  lines[4]="/tmp/이름이 긴 폴더/";
+  lines[5]="report.md";
+  update();
+  assert.equal(editorFolder().path,"/tmp/이름이 긴 폴더/report.md");
+  lines[4]=".../cut/";
+  update();
+  assert.equal(editorFolder(),null);
+  lines[4]="/tmp/a/";
+  update();
+  assert.equal(editorHeader({...pane,app:"shell"}),null);
+  state.lines = {t1:["shell prompt"]};
+  button.click({}, {...cx,stop_propagation(){}});
+  assert.equal(state.calls.length,1);
+  assert.equal(editorFolder(),null);
+  state.lines = {};
+  state.focused = null;
+  state.panes = [];
+});
+
+test("remote editor paths stay on the same machine and never offer a local Finder action", async () => {
+  const {editorHeader,editorFolder} = await import("../mods/file-path/file-location.js");
+  partyFixture();
+  state.focused = {tab:"remote"};
+  state.spaces = [{id:"space",active:true,machine:"box"}];
+  const pane = {pane:"p2",tab:"remote",mod:"file-editor"};
+  state.panes = [pane];
+  const file = {path:"/report.csv",on:"box"};
+  state.shared["file-editor.shown"] = {remote:file};
+  assert.equal(editorFolder().cwd,"/");
+  assert.equal(editorFolder().on,"box");
+  assert.ok(!part({render:()=>editorHeader(pane)},"reveal-in-finder"));
+  file.on = null;
+  assert.equal(editorFolder(),null);
+  file.on = "box";
+  file.path = "../unsafe";
+  assert.equal(editorFolder(),null);
+  state.focused = null;
+});
+
 test("the hover card follows the current turn, shows a final excerpt and clears it on new work", async () => {
   partyFixture();
   state.panes = [{terminal:"t2",branch:"topic/cards",cwd:"/work/Beta"}];

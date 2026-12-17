@@ -2,13 +2,17 @@
 export const state = {spaces:[], agents:[], terminals:[], props:{}, shared:{}, calls:[], data:{nodes:[],detail:[]}};
 export const spaces = () => state.spaces, agents = () => state.agents, terminals = () => state.terminals;
 export const panes = () => state.panes || [];
+export const focused = () => state.focused ?? null;
+export const layout = () => state.layout;
+export const notify = options => state.calls.push(["notify",options]);
 export const terminalRows = (address,from,count) => {
   const lines = state.lines?.[address] || [];
-  return {total:lines.length, rows:lines.slice(from,from+count).map(text=>({cells:[{text}],wrapped:false}))};
+  return {total:lines.length, rows:lines.slice(from,from+count).map(line=>({
+    cells:Array.from(line,text=>({text,wide:/[가-힣]/.test(text)})),wrapped:false}))};
 };
 export const props = () => state.props, shared = key => state.shared[key];
 export const setShared = (key,value) => { state.shared[key] = value; };
-export const theme = () => ({}), checking = () => false, window = () => ({visible:true});
+export const theme = () => ({}), checking = () => false, window = () => ({visible:true,platform:"macos"});
 export const appHome = () => "/fixture/herdr", closeOverlay = () => {};
 export const run = (...args) => { state.calls.push(args); };
 export const pickFiles = async () => state.picked || null;

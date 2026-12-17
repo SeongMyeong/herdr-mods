@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Install the Agent Browser into a local Herdr desktop profile (Python 3.9+)."""
+"""Choose and install Herdr customizations (Python 3.9+)."""
 
 import argparse
 from contextlib import ExitStack, contextmanager
@@ -10,16 +10,22 @@ import os
 from pathlib import Path
 import shlex
 import stat
+import subprocess
 import sys
+import time
 from tempfile import NamedTemporaryFile
+from typing import Callable, NamedTuple
 
 
 NAME = "agent-browser"
 MOD = Path("mods") / NAME
-LAYOUT = Path("layouts") / (NAME + ".json")
+CUSTOM_LAYOUT = "herdr-custom"
 PACKAGE = Path(__file__).resolve().parent / MOD
 RECEIPT = ".agent-browser-install.json"
 HERDR_GENERATED_FILES = {"gpui-kit.d.ts", "jsconfig.json"}
+LOCATION_VIEWS = ("pane", "sheet-pane", "files")
+LOCATION_PATHS = {Path("mods") / f"{NAME}-{view}" / file for view in LOCATION_VIEWS
+                  for file in ("mod.json", "main.js", "file-location.js")}
 
 
 class InstallError(Exception):
@@ -113,7 +119,7 @@ def source_clicks(source):
         for node, route in layout_nodes(state.get("file"), path):
             key = node.get("id")
             values = changes.get(key)
-            if key in ("spaces", "agents") or not isinstance(values, dict):
+            if not isinstance(values, dict):
                 continue
             for field, value in values.items():
                 if valid_click(node, field, value):
@@ -125,27 +131,15 @@ def source_clicks(source):
         return []
 
 
-def make_layout(source, clicks):
+def make_layout(source, clicks, replace_sidebar):
     layout = json_object(source, source.read_bytes())
-    nodes = {}
-    parent = None
-    for node, route in layout_nodes(layout, source):
-        if node.get("id") is not None:
-            nodes[node["id"]] = (node, route)
-        if node.get("type") in ("row", "column"):
-            lists = [c.get("id") for c in node.get("children", []) if c.get("type") == "block" and
-                     isinstance(c.get("content"), dict) and c["content"].get("mod")]
-            if "spaces" in lists and "agents" in lists:
-                parent = node
-    if parent is None:
-        raise InstallError(f"{source} needs sibling mod blocks with IDs spaces and agents. Try --layout main.")
-
+    nodes = {node["id"]: (node, route) for node, route in layout_nodes(layout, source) if "id" in node}
     inherited = []
     for click in clicks:
         if not isinstance(click, dict) or not isinstance(click.get("node"), str):
             continue
         target = nodes.get(click["node"])
-        if target is None or click["node"] in ("spaces", "agents"):
+        if target is None or (replace_sidebar and click["node"] in ("spaces", "agents")):
             continue
         node, route = target
         field = click.get("field")
@@ -154,6 +148,25 @@ def make_layout(source, clicks):
             node[field] = value
             inherited.append(click)
 
+    return layout, inherited
+
+
+def add_browser(app, layout, files, owned, update):
+    if update:
+        if not any(Path(k).parent == MOD for k in owned) and (app / MOD).exists():
+            raise InstallError(f"A personal folder already exists at {app / MOD}. Move it aside and retry.")
+        files.update(managed_paths())
+    nodes = set()
+    parent = None
+    for node, _ in layout_nodes(layout, "source layout"):
+        nodes.add(node.get("id"))
+        if node.get("type") in ("row", "column"):
+            panels = {c.get("id") for c in node.get("children", []) if c.get("type") == "block" and
+                      isinstance(c.get("content"), dict) and c["content"].get("mod")}
+            if {"spaces", "agents"} <= panels:
+                parent = node
+    if parent is None:
+        raise InstallError("Agent Browser needs sibling Spaces and Agents blocks. Try --layout main.")
     block_id = NAME
     suffix = 2
     while block_id in nodes:
@@ -170,7 +183,93 @@ def make_layout(source, clicks):
             break
     children[first] = replacement
     del children[second]
-    return encoded(layout), inherited
+
+
+def add_file_locations(app, layout, files, owned, update):
+    """Extend private copies of compatible Herdr views. Never edit the originals."""
+    if update:
+        path = PACKAGE.parent / "file-path/file-location.js"
+        helper = read_file(path)
+        if not helper:
+            raise InstallError(f"Missing {path}. Use the complete distribution.")
+    targets = {name: [] for name in LOCATION_VIEWS}
+    for node, _ in layout_nodes(layout, "source layout"):
+        content = node.get("content")
+        if not isinstance(content, dict):
+            continue
+        if content.get("mod") == "files":
+            targets["files"].append(content)
+        pane = content.get("pane")
+        header = pane.get("header") if isinstance(pane, dict) else None
+        view = header.get("content") if isinstance(header, dict) else None
+        if isinstance(view, dict) and view.get("mod") in ("pane", "sheet-pane"):
+            targets[view["mod"]].append(view)
+
+    # Herdr confines JS imports to one mod. Reuse its installed, self-contained
+    # views, and fall back to the originals if an update changes a hook point.
+    folder = "div().flex_1().truncate().text_color(t.dim).child(folder(p.cwd))"
+    sheet_folder = 'div().flex_1().truncate().text_color(t.dim).child(p.branch ? `${folder(p.cwd)} · ${p.branch}` : folder(p.cwd))'
+    extensions = {
+        "sheet-pane": ("editorHeader, watchPreview", {
+            "init() { this.hovered = false; }": "init(_props, cx) { this.hovered = false; watchPreview(cx, () => panes().find(p => p.pane === props()?.pane)); }",
+            sheet_folder: "editorHeader(p) ?? " + sheet_folder,
+        }),
+        "pane": ("editorHeader, watchPreview", {
+            "init() { this.hovered = false; }": "init(_props, cx) { this.hovered = false; watchPreview(cx, () => this.me()); }",
+            folder: "editorHeader(p) ?? " + folder,
+        }),
+        "files": ("editorFolder, filesTitle, fileEntries, watchPreview", {
+            "init(_props, cx) {": "init(_props, cx) {\n    watchPreview(cx);",
+            "function location() {": "function location() {\n  const linked = editorFolder(); if (linked) return linked;",
+            '.child("Files")': '.child(filesTitle())',
+            'v_flex().id("files-tree")': 'v_flex().id("files-tree-" + this.context.key)',
+            # Retain workspace navigation, not a saved preview for every link.
+            "this.saved.set(this.context.key,": "if (!JSON.parse(this.context.key).path) this.saved.set(this.context.key,",
+            "for (const entry of this.entries.get(prefix) ?? []) {":
+                "for (const entry of fileEntries(this.entries.get(prefix), prefix, this.limited)) {",
+            '.id(`file-${path}`)': '.id(`file-${path}`).when(!!entry.selected, el => el.bg(t.selected))',
+        }),
+    }
+    linked = []
+    for name, (imports, replacements) in extensions.items():
+        if not targets[name]:
+            continue
+        dest = Path("mods") / f"{NAME}-{name}"
+        if not update:
+            if (dest / "main.js").as_posix() in owned:
+                for view in targets[name]:
+                    view["mod"] = dest.name
+                linked.append(name)
+            continue
+        source = app / "mods" / name / "main.js"
+        if not source.is_file() or source.is_symlink():
+            continue
+        text = source.read_text(encoding="utf-8")
+        if (any(text.count(key) != 1 for key in replacements) or 'from ".' in text or "from '." in text
+                or (name == "files" and "const key = () => JSON.stringify(location());" not in text)):
+            print(f"Keeping Herdr's original {name} view: incompatible version.", file=sys.stderr)
+            continue
+        if (app / dest).exists() and (dest / "main.js").as_posix() not in owned:
+            if any(p.name not in HERDR_GENERATED_FILES for p in (app / dest).iterdir()):
+                print(f"Keeping personal mod {dest} unchanged.", file=sys.stderr)
+                continue
+        for before, after in replacements.items():
+            text = text.replace(before, after)
+        # The one-shot checker has no next frame for the stock polling timer.
+        timer = "cx.timer.every(500, cx => this.refreshIfDue(cx));"
+        if name == "files" and timer in text:
+            text = 'import { checking as checkingInstall } from "herdr";\n' + text.replace(
+                timer, "if (!checkingInstall()) " + timer)
+        files[(dest / "main.js").as_posix()] = (f'import {{ {imports} }} from "./file-location.js";\n' + text).encode()
+        files[(dest / "mod.json").as_posix()] = encoded({"place": "none"})
+        files[(dest / "file-location.js").as_posix()] = helper
+        for view in targets[name]:
+            view["mod"] = dest.name
+        linked.append(name)
+    if not linked:
+        raise InstallError("File Path needs a compatible pane or Files panel. Try --layout main.")
+    if "files" not in linked or len(linked) == 1:
+        print("File Path 부분 적용 · 지원되는 패널 " + ", ".join(linked), file=sys.stderr)
 
 
 def merge_hook(path, raw, bridge):
@@ -214,10 +313,65 @@ def digest(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def owned_path(app, key):
+class Feature(NamedTuple):
+    title: str
+    summary: str
+    mods: tuple
+    build: Callable
+
+
+# Append new entries so published menu numbers stay stable. The key is the
+# persistent identifier used by receipts and --features.
+FEATURES = {
+    "agent-browser": Feature("Agent Browser", "에이전트 사이드바 · 캐릭터 · 토큰 집계", (NAME,), add_browser),
+    "file-path": Feature("File Path", "파일 위치 · 경로 복사 · Files 및 Finder 연동",
+                         tuple(f"{NAME}-{view}" for view in LOCATION_VIEWS), add_file_locations),
+}
+
+
+def selections(value):
+    keys = list(FEATURES)
+    aliases = {str(n): key for n, key in enumerate(keys, 1)}
+    tokens = value.lower().replace(",", " ").split()
+    if len(tokens) == 1 and tokens[0] in ("0", "a", "all", "전체"):
+        return keys
+    chosen = {aliases.get(token, token) for token in tokens}
+    if not chosen or not chosen.issubset(FEATURES):
+        raise InstallError("목록의 번호 또는 기능 이름을 입력하세요. 여러 개는 쉼표로 구분합니다.")
+    return [key for key in keys if key in chosen]
+
+
+def catalog(installed):
+    print("\nHerdr Custom · 선택 설치\n")
+    for number, (key, feature) in enumerate(FEATURES.items(), 1):
+        status = " [설치됨]" if key in installed else ""
+        print(f"  {number}  {feature.title} ({key}){status}\n     {feature.summary}")
+    print("  0  전체 설치     Q  취소")
+
+
+def menu(installed):
+    catalog(installed)
+    print("\n선택한 기능만 설치하거나 업데이트합니다. 이미 설치한 다른 기능은 유지됩니다.")
+    while True:
+        try:
+            answer = input("설치할 번호 (예: 1,2) > ").strip().lower()
+        except (EOFError, KeyboardInterrupt):
+            return []
+        if answer in ("q", "취소"):
+            return []
+        try:
+            return selections(answer)
+        except InstallError as exc:
+            print(exc)
+
+
+def owned_path(app, key, output):
     rel = Path(key)
-    if rel != LAYOUT and (MOD not in rel.parents or ".." in rel.parts):
-        raise InstallError(f"Invalid managed path {key!r} in {app / RECEIPT}.")
+    if rel != output:
+        if (len(rel.parts) < 3 or rel.parts[0] != "mods" or ".." in rel.parts
+                or not any(rel.parts[1] in f.mods for f in FEATURES.values())
+                or (rel.parts[1] in FEATURES["file-path"].mods and rel not in LOCATION_PATHS)):
+            raise InstallError(f"Invalid managed path {key!r} in {app / RECEIPT}.")
     for parent in rel.parents:
         if (app / parent).is_symlink():
             raise InstallError(f"Move the symbolic link at {app / parent} aside and retry.")
@@ -277,92 +431,164 @@ def locked_directory(path):
         os.close(fd)
 
 
-def install(app, codex, layout_name):
-    receipt_path = app / RECEIPT
-    old_receipt = read_file(receipt_path)
-    owned = {}
-    receipt = {}
-    if old_receipt is not None:
-        receipt = json_object(receipt_path, old_receipt)
-        if receipt.get("format") != 1 or not isinstance(receipt.get("files"), dict):
-            raise InstallError(f"Unrecognized install record at {receipt_path}. Move it aside and retry.")
-        # Older installers may have recorded files that Herdr regenerates.
-        generated = {(MOD / name).as_posix() for name in HERDR_GENERATED_FILES}
-        owned = {key: digest for key, digest in receipt["files"].items() if key not in generated}
-    else:
-        for dest in (app / MOD, app / LAYOUT, app / "layouts/.state" / (NAME + ".json")):
+def read_receipt(app):
+    path = app / RECEIPT
+    raw = read_file(path)
+    if raw is None:
+        return None, {}, []
+    receipt = json_object(path, raw)
+    owned = receipt.get("files")
+    if receipt.get("format") != 1 or not isinstance(owned, dict):
+        raise InstallError(f"Unrecognized install record at {path}.")
+    # Older versions recorded only the file hashes, even for combined installs.
+    installed = receipt.get("features")
+    if installed is None:
+        installed = [key for key, feature in FEATURES.items()
+                     if any(f"mods/{mod}/main.js" in owned for mod in feature.mods)]
+    if not isinstance(installed, list) or any(not isinstance(k, str) or k not in FEATURES for k in installed):
+        raise InstallError(f"Unknown features in {path}. Use a newer installer.")
+    return raw, receipt, installed
+
+
+def install(app, codex, layout_name, selected=(NAME,)):
+    old_receipt, receipt, installed = read_receipt(app)
+    enabled = [k for k in FEATURES if k in selected or k in installed]
+    # Keep the first layout name for upgrades, including saved sizes and shortcuts.
+    target = receipt.get("layout", NAME if old_receipt or NAME in selected else CUSTOM_LAYOUT)
+    if target not in (NAME, CUSTOM_LAYOUT):
+        raise InstallError(f"Invalid layout in {app / RECEIPT}.")
+    output = Path("layouts") / (target + ".json")
+    owned = {key: value for key, value in receipt.get("files", {}).items()
+             if Path(key).name not in HERDR_GENERATED_FILES}
+    if old_receipt is None:
+        for dest in (app / output, app / "layouts/.state" / output.name):
             if dest.is_symlink() or dest.exists():
                 raise InstallError(f"A personal file or directory already exists at {dest}. Move it aside and retry.")
 
-    if layout_name is None and old_receipt is not None:
+    if layout_name is None:
         layout_name = receipt.get("base")
     if layout_name is None:
         shared_path = app / "shared.json"
         shared = shared_path.read_bytes() if shared_path.is_file() else b"{}"
         layout_name = json_object(shared_path, shared).get("layout", "main")
     if (not isinstance(layout_name, str) or not layout_name or layout_name.startswith(".")
-            or Path(layout_name).name != layout_name or layout_name == NAME):
+            or Path(layout_name).name != layout_name or layout_name == target):
         raise InstallError("Choose a source layout by name, e.g. --layout main.")
     source = app / "layouts" / (layout_name + ".json")
     if not source.is_file():
         raise InstallError(f"Missing {source}. Start Herdr desktop once or select another source with --layout main.")
 
-    files = managed_paths()
-    # Seed a new clone once. Later clicks in the source layout belong only to the source.
     clicks = receipt.get("clicks", []) if receipt.get("base") == layout_name else source_clicks(source)
     if not isinstance(clicks, list):
-        raise InstallError(f"Invalid saved click list in {receipt_path}.")
-    files[LAYOUT.as_posix()], inherited = make_layout(source, clicks)
+        raise InstallError(f"Invalid saved click list in {app / RECEIPT}.")
+    layout, inherited = make_layout(source, clicks, NAME in enabled)
+    files = {}
+    for key in enabled:
+        FEATURES[key].build(app, layout, files, owned, key in selected)
+    files[output.as_posix()] = encoded(layout)
+
+    # Compose all installed views into one layout, but only replace selected mods.
+    requested = {mod for k in selected for mod in FEATURES[k].mods}
+    kept = {}
     changes = []
-    for key in sorted(owned.keys() | files.keys()):
-        dest = owned_path(app, key)
+    # Write the layout last so the running app can load each new mod first.
+    for key in sorted(owned.keys() | files.keys(), key=lambda k: (k == output.as_posix(), k)):
+        dest = owned_path(app, key, output)
+        if key != output.as_posix() and Path(key).parts[1] not in requested:
+            kept[key] = owned[key]
+            continue
         before = read_file(dest)
         if before is not None and (key not in owned or digest(before) != owned[key]):
             raise InstallError(f"Local file at {dest} conflicts with the install. Save your copy elsewhere and retry.")
         changes.append((dest, before, files.get(key)))
-    if codex is not None:
+    if codex is not None and NAME in selected:
         hooks = codex / "hooks.json"
         before = read_file(hooks)
         changes.append((hooks, before, merge_hook(hooks, before, app / MOD / "bridge.py")))
-    new_receipt = {"format": 1, "base": layout_name, "clicks": inherited,
-                   "files": {k: digest(v) for k, v in files.items()}}
-    changes.append((receipt_path, old_receipt, encoded(new_receipt)))
+    new_receipt = {"format": 1, "base": layout_name, "layout": target, "features": enabled, "clicks": inherited,
+                   "files": {**kept, **{k: digest(v) for k, v in files.items()}}}
+    changes.append((app / RECEIPT, old_receipt, encoded(new_receipt)))
     apply(changes)
+    mods = sorted({Path(key).parts[1] for key in files if key.endswith("/mod.json")})
+    return target, mods, enabled
+
+
+def activate(app, target, mods):
+    cli = os.environ.get("HERDR_APP_CLI") or "herdr-app"
+    env = dict(os.environ, HERDR_APP_HOME=str(app))
+    for mod in mods:
+        subprocess.run([cli, "check", str(app / "mods" / mod)], check=True, env=env, timeout=30)
+    subprocess.run([cli, "do", "layout.switch", "--name", target], check=True, env=env, timeout=10)
+    for _ in range(20):
+        status = subprocess.check_output([cli, "status"], env=env, timeout=5)
+        data = json_object("herdr-app status", status)
+        if data.get("layout") == target:
+            print(f"레이아웃 적용 완료 · {target}")
+            if data.get("errors"):
+                print("Herdr에서 오류가 보고되었습니다. herdr-app status로 확인하세요.", file=sys.stderr)
+            return
+        time.sleep(0.2)
+    raise InstallError(f"Herdr에서 {target} 레이아웃을 선택하세요.")
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or "~/.config")
     default_app = Path(os.environ.get("HERDR_APP_HOME") or config_home / "herdr-app").expanduser().resolve()
-    parser.add_argument("--app-home", type=Path, default=default_app,
-                        help="Herdr profile directory (default: $HERDR_APP_HOME, then $XDG_CONFIG_HOME/herdr-app or ~/.config/herdr-app)")
+    parser.add_argument("--app-home", type=Path, default=default_app, help="Herdr profile directory")
     parser.add_argument("--codex-home", type=Path, default=os.environ.get("CODEX_HOME", "~/.codex"),
                         help="Codex profile directory (default: $CODEX_HOME or ~/.codex)")
-    parser.add_argument("--layout", metavar="NAME", help="Base layout (default: current layout on first install, original base on upgrade)")
-    parser.add_argument("--no-codex-hook", action="store_true", help="Skip Codex hook configuration")
+    parser.add_argument("--layout", metavar="NAME", help="Source layout (default: current or previous base)")
+    parser.add_argument("--no-codex-hook", action="store_true", help="Skip Agent Browser hook setup")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--menu", action="store_true", help="Show the interactive menu (default on a terminal)")
+    mode.add_argument("--list", action="store_true", help="List available features and exit")
+    mode.add_argument("--features", nargs="+", help="Numbers or IDs separated by commas or spaces, or all")
+    parser.add_argument("--activate", action="store_true", help="Check selected mods and switch to the layout")
     args = parser.parse_args()
     app = args.app_home.expanduser().resolve()
-    codex = None if args.no_codex_hook else args.codex_home.expanduser().resolve()
     try:
+        installed = read_receipt(app)[2]
+        if args.list:
+            catalog(installed)
+            return
+        if args.features:
+            selected = selections(" ".join(args.features))
+        elif args.menu or sys.stdin.isatty():
+            selected = menu(installed)
+            if not selected:
+                print("설치를 취소했습니다.")
+                return
+        else:
+            # Preserve unattended updates and the original first-install behavior.
+            selected = installed or [NAME]
         if not (app / "layouts").is_dir():
             raise InstallError(f"Start Herdr desktop once or use --app-home to select its profile. Missing {app / 'layouts'}.")
+        codex = None
         lock_dirs = {app}
-        if codex is not None:
+        if NAME in selected and not args.no_codex_hook:
+            codex = args.codex_home.expanduser().resolve()
             codex.mkdir(mode=0o700, parents=True, exist_ok=True)
             lock_dirs.add(codex)
         with ExitStack() as locks:
             for path in sorted(lock_dirs):
                 locks.enter_context(locked_directory(path))
-            install(app, codex, args.layout)
+            target, mods, enabled = install(app, codex, args.layout, selected)
     except (OSError, InstallError) as exc:
         parser.exit(1, f"Install failed: {exc}\n")
 
-    print(f"Installed Agent Browser in {app}.")
-    print("Activate the layout in Herdr with:")
-    prefix = "" if app == default_app else f"HERDR_APP_HOME={shlex.quote(str(app))} "
-    print(f"  {prefix}herdr-app do layout.switch --name agent-browser")
+    print("설치 완료 · " + ", ".join(FEATURES[key].title for key in selected))
+    print(f"레이아웃 {target} · " + " + ".join(FEATURES[key].title for key in enabled))
+    if args.activate:
+        try:
+            activate(app, target, mods)
+        except (OSError, subprocess.SubprocessError, InstallError) as exc:
+            parser.exit(1, f"설치는 완료됐지만 검사 또는 레이아웃 전환에 실패했습니다. {exc}\n")
+    else:
+        prefix = "" if app == default_app else f"HERDR_APP_HOME={shlex.quote(str(app))} "
+        print(f"적용 명령   {prefix}herdr-app do layout.switch --name {target}")
     if codex is not None:
-        print("Open /hooks in Codex, review and trust the Agent Browser SessionStart command, then start a new session.")
+        print("Codex /hooks에서 Agent Browser의 SessionStart 명령을 검토하고 신뢰한 뒤 새 세션을 시작하세요.")
 
 
 if __name__ == "__main__":

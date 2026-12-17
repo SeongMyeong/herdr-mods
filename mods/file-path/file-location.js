@@ -1,0 +1,193 @@
+import { div } from "gpui-kit";
+import { h_flex } from "gpui-base";
+import { checking, exec, focused, layout, notify, panes, run, shared, setShared, spaces, terminalRows, terminals, theme, window } from "herdr";
+
+// Codex draws a separate preview *inside* the terminal. Only the P view
+// exposes its path. Don't infer a folder from a title or from chat history.
+function rightText(row, column = 0) {
+  let x = 0, text = "";
+  for (const cell of row.cells) {
+    if (x >= column) text += cell.text || " ";
+    x += cell.wide ? 2 : 1;
+  }
+  return text.trimEnd();
+}
+
+function codexPreview(pane) {
+  const id = pane?.terminal;
+  if (!id || !pane.focused || (pane.app !== "codex" && pane.program?.key !== "codex")) return null;
+  const total = terminalRows(id,0,0)?.total;
+  if (!total) return null;
+  const tail = terminalRows(id,Math.max(0,total-4),4)?.rows ?? [];
+  for (const row of tail) {
+    const line = rightText(row);
+    const action = /(?:p\/esc hide path\s*·\s*c copy path|esc close\s*·\s*c copy path\s*·\s*p show path)/.exec(line);
+    if (!action) continue;
+    const before = line.slice(0,action.index).trimEnd();
+    if (before && !/[│┃┆┊|]$/.test(before)) continue;
+    if (action[0].startsWith("esc")) return {terminal:id};
+    // Wide graphemes to the left occupy two terminal columns.
+    let column = 0, chars = 0;
+    for (const cell of row.cells) {
+      if (chars >= action.index) break;
+      column += cell.wide ? 2 : 1;
+      chars += (cell.text || " ").length;
+    }
+    const height = terminals().find(t => t.address === id)?.rows || total;
+    const top = terminalRows(id, Math.max(0,total-height), Math.min(20,height))?.rows ?? [];
+    const lines = top.map(r => rightText(r,column));
+    const title = lines.findIndex(s => s.trim() === "File path");
+    if (title < 0 || title > 5) return null;
+    const parts = [];
+    for (const s of lines.slice(title+1)) {
+      if (!s.trim() && !parts.length) continue;
+      if (!s.trim() || s.includes("p/esc hide path")) break;
+      parts.push(s);
+    }
+    const path = parts.join("");
+    if (!path.startsWith("/") || /[\x00-\x1f…]/.test(path) || path.endsWith("/")) return null;
+    return {terminal:id,path,on:spaces().find(s => s.active)?.machine ?? null};
+  }
+  return null;
+}
+
+// terminalRows is a snapshot. Refresh only when the focused preview changes.
+export function watchPreview(cx, current) {
+  if (checking()) return;
+  let last;
+  cx.timer.every(450, cx => {
+    if (window()?.active === false) return;
+    const pane = current ? current() : panes().find(p => p.focused);
+    const preview = codexPreview(pane);
+    const next = preview?.path ?? preview?.terminal;
+    if (last !== next) { last = next; cx.notify(); }
+  });
+}
+
+function pathButton(preview) {
+  return action("show-codex-path","파일 위치  P","Codex 미리보기에서 P 키로 전체 경로 표시",() => {
+    const pane = panes().find(p => p.focused && p.terminal === preview.terminal);
+    const open = codexPreview(pane);
+    if (open && !open.path) run("terminal.send_key",{terminal:open.terminal,keys:"p"});
+  });
+}
+
+// file-editor publishes one visible document per tab. Its shared entries can
+// outlive a pane, so never use one without checking the tab and machine.
+const revealKey = "agent-browser.files-reveal.v1";
+function documentFor(pane, preview) {
+  if (!pane?.tab) return null;
+  const doc = pane.mod === "file-editor" ? shared("file-editor.shown")?.[pane.tab] : preview;
+  const space = spaces().find(s => s.active);
+  if (!space || !doc || (doc.on ?? null) !== (space.machine ?? null)) return null;
+  const path = doc.path;
+  if (typeof path !== "string" || !path.startsWith("/") || path.endsWith("/") || path.includes("\0")) return null;
+  const slash = path.lastIndexOf("/");
+  return {path, name:path.slice(slash+1), cwd:path.slice(0,slash) || "/",
+    on:doc.on ?? null, space:space.id, tab:pane.tab};
+}
+
+function currentDocument() {
+  const tab = focused()?.tab ?? spaces().find(s => s.active)?.tabs?.find(t => t.active)?.id;
+  if (!tab) return null;
+  const visible = panes().filter(p => p.tab === tab);
+  const active = visible.find(p => p.focused);
+  const preview = codexPreview(active);
+  return preview ? documentFor(active,preview) : documentFor(visible.find(p => p.mod === "file-editor"));
+}
+
+function filesPath(node) {
+  if (node?.content?.mod === "agent-browser-files") return [node];
+  for (const child of node?.children ?? []) {
+    const path = filesPath(child);
+    if (path) return [node,...path];
+  }
+  return null;
+}
+
+function revealInFiles() {
+  const path = filesPath(layout());
+  if (!path) return;
+  setShared(revealKey, Date.now());
+  path.forEach((node,i) => {
+    if (node.hidden) run("layout.show",{id:node.id});
+    if (node.type === "stack") run("layout.select",{stack:node.id,child:path[i+1].id});
+  });
+}
+
+function action(id, label, tip, fn) {
+  const t = theme();
+  return div().id(id).flex_none().rounded(4).px(4).text_size(11).text_color(t.accent)
+    .cursor_pointer().hover(s => s.bg(t.hover)).tooltip(tip)
+    .on_click((_e,cx) => { cx.stop_propagation(); fn(cx); }).child(label);
+}
+
+export function editorHeader(pane) {
+  const preview = codexPreview(pane);
+  if (preview && !preview.path) return h_flex().flex_1().items_center().gap(6)
+    .child(pathButton(preview)).child(div().text_size(11).text_color(theme().muted).child("경로 복사  C"));
+  const file = documentFor(pane,preview);
+  if (!file) return null;
+  const {on,cwd,path} = file;
+  const full = on ? on + ": " + path : path;
+  const folder = preview ? path : cwd.length > 38 ? "…/" + cwd.split("/").slice(-2).join("/") : cwd;
+  const row = h_flex().flex_1().min_w(0).gap(3).items_center()
+    .child(div().id("file-folder").flex_1().min_w(0).truncate().text_color(theme().muted)
+      .tooltip(full).child(on ? on + ": " + folder : folder));
+  if (filesPath(layout())) row.child(action("reveal-in-files","Files","Files에서 이 파일 보기",revealInFiles));
+  row.child(action("copy-file-path","복사","전체 경로 복사\n" + full,cx => {
+    cx.write_to_clipboard(path);
+    notify({title:"파일 경로를 복사했습니다",level:"success"});
+  }));
+  if (!on && window()?.platform === "macos") {
+    row.child(action("reveal-in-finder","Finder","Finder에서 이 파일 선택",cx => {
+      cx.spawn(async () => {
+        try {
+          if ((await exec("open",["-R","--",path])).code === 0) return;
+        } catch { /* The file may have moved since it was opened. */ }
+        notify({title:"Finder에서 파일을 찾을 수 없습니다",level:"error"});
+      });
+    }));
+  }
+  return row;
+}
+
+// A temporary switch back to the regular workspace tree lasts until the
+// document changes or the editor's Files button explicitly requests a reveal.
+let paused;
+function identity(file) {
+  return JSON.stringify([file.tab,file.on,file.path,shared(revealKey)]);
+}
+
+export function editorFolder() {
+  const file = currentDocument();
+  if (file && paused === identity(file)) return null;
+  paused = null;
+  return file && {...file, reveal:shared(revealKey)};
+}
+
+export function filesTitle() {
+  const file = currentDocument();
+  if (!file) {
+    const preview = codexPreview(panes().find(p => p.focused));
+    return preview ? h_flex().items_center().gap(5).child("Files").child(pathButton(preview)) : "Files";
+  }
+  const following = paused !== identity(file);
+  return h_flex().items_center().gap(5).child("Files")
+    .child(action("toggle-file-root",following ? "작업 폴더" : "파일 위치",
+      following ? "기존 작업 폴더 보기" : file.path,cx => {
+        paused = following ? identity(file) : null;
+        cx.notify();
+      }));
+}
+
+export function fileEntries(entries = [], prefix, limited) {
+  if (prefix) return entries;
+  const file = editorFolder();
+  if (!file) return entries;
+  const match = entries.find(e => !e.dir && e.name === file.name);
+  // Herdr caps a directory listing at 500. Keep the open document accessible
+  // even when its name sorts beyond the cap, without another directory scan.
+  if (!match && limited) return [{name:file.name,dir:false,selected:true}, ...entries];
+  return match ? [{...match, selected:true}, ...entries.filter(e => e !== match)] : entries;
+}

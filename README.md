@@ -1,3 +1,87 @@
+# Herdr Custom
+
+**한 번 다운로드하고 원하는 기능만 골라 설치하세요.** 나중에 같은 설치기를 다시 실행해 다른 기능을 추가할 수 있습니다.
+
+[📦 소스 ZIP 다운로드](https://github.com/SeongMyeong/herdr_customize_for_me/archive/refs/heads/main.zip) · [설치 방법](#install) · [Agent Browser](#browser) · [File Path](#file-location) · [업데이트](#update)
+
+| 입력 | 설치할 기능 | 달라지는 부분 |
+|:---:|---|---|
+| **1** | [Agent Browser](#browser) | 왼쪽에 실행 중인 에이전트와 캐릭터, 토큰 사용량, 세션 기록을 표시합니다. |
+| **2** | [File Path](#file-location) | 열린 파일의 경로를 확인하고 Files나 Finder에서 찾을 수 있습니다. |
+| **0** | **전체 설치** | 현재 배포본에 들어 있는 모든 기능을 설치합니다. |
+
+<a id="install"></a>
+## 🚀 선택 설치
+
+**macOS 또는 Linux**에서 Herdr 데스크톱과 Python 3.9 이상이 필요합니다. Agent Browser를 사용하려면 `hc`도 준비하세요.
+
+1. Herdr를 한 번 실행해 기본 레이아웃을 만듭니다.
+2. 위의 ZIP을 내려받아 압축을 풉니다.
+3. **macOS**에서는 **Herdr에 적용.command**를 더블클릭합니다. **터미널**에서는 Herdr를 열어 둔 상태로 압축을 푼 폴더에서 `python3 install.py --menu --activate`를 실행합니다.
+4. 설치할 번호를 입력하고 Enter를 누릅니다. 설치기가 선택한 모드를 검사한 뒤 레이아웃을 전환합니다.
+
+```text
+Herdr Custom · 선택 설치
+
+  1  Agent Browser (agent-browser)
+     에이전트 사이드바 · 캐릭터 · 토큰 집계
+  2  File Path (file-path)
+     파일 위치 · 경로 복사 · Files 및 Finder 연동
+  0  전체 설치     Q  취소
+```
+
+**여러 기능**은 `1,2`처럼 쉼표로 구분하세요. `0`, `전체`, `all`은 모두 전체 설치입니다. 기능이 더 추가되면 `1,2`로는 두 기능만, `0`으로는 새 기능까지 설치합니다.
+
+> [!TIP]
+> 기존 사이드바를 그대로 두고 파일 위치만 확인하고 싶다면 첫 설치에서 **2**를 선택하세요. File Path만 설치할 때는 Codex 설정을 읽거나 변경하지 않습니다.
+
+> [!IMPORTANT]
+> **Agent Browser**를 선택하면 기본적으로 Codex의 `hooks.json`에 `SessionStart` 훅을 추가합니다. Codex에서 `/hooks`로 명령을 검토하고 신뢰하세요. 이미 열려 있는 대화는 [모든 로컬 Space에서 자동으로 찾습니다](#sessions). 훅을 추가하지 않으려면 실행 명령에 `--no-codex-hook`을 붙이세요.
+
+<a id="update"></a>
+### 기능 추가와 업데이트
+
+새 배포본에서 설치기를 다시 실행하면 기존 기능 옆에 **[설치됨]**이 표시됩니다. 선택한 기능만 설치하거나 업데이트하며, 선택하지 않은 기능은 유지합니다. 예를 들어 **1 → 다음 설치에서 2**를 선택하면 두 기능이 같은 레이아웃에서 동작합니다. 새 배포본의 **모든 기능을 추가하고 업데이트**하려면 **0**을 선택하세요.
+
+<details>
+<summary><strong>터미널에서 메뉴 없이 설치하거나 설정 확인하기</strong></summary>
+
+```sh
+# 설치 가능한 기능과 현재 설치 상태 확인
+python3 install.py --list
+
+# 아래 명령 중 하나를 선택
+python3 install.py --features 1 --activate
+python3 install.py --features 2 --activate
+python3 install.py --features all --activate
+```
+
+- 번호 대신 `--features agent-browser`, `--features file-path` 또는 `--features agent-browser,file-path`도 사용할 수 있습니다.
+- `--activate`를 빼면 파일만 설치하고 마지막에 레이아웃 전환 명령을 표시합니다. 자동화에서는 `--features`로 선택을 명시하세요. 메뉴를 사용할 수 없는 환경에서 선택 옵션을 생략하면 기존 설치 기능을 업데이트하며, 첫 설치는 Agent Browser만 설치합니다.
+- 현재 레이아웃이 호환되지 않으면 `--layout main`을 추가해 기본 레이아웃에서 시작하세요. Agent Browser는 같은 영역의 Spaces와 Agents 블록이 필요합니다. File Path는 호환되는 터미널 헤더나 Files 패널이 필요합니다.
+- 처음에 Agent Browser를 포함하면 `agent-browser`, File Path만 선택하면 `herdr-custom`이라는 개인 레이아웃이 만들어집니다. 이후 기능을 추가해도 이 이름은 유지됩니다. 원래 화면으로 돌아가려면 Herdr 레이아웃 선택기에서 이전 레이아웃을 고르세요.
+- 설치 위치는 `HERDR_APP_HOME`, `$XDG_CONFIG_HOME/herdr-app`, `~/.config/herdr-app` 순으로 결정합니다. 다른 프로필은 `--app-home`과 `--codex-home`으로 지정하세요. 기존 버전의 설치 기록과 캐릭터, 즐겨찾기는 같은 프로필에서 이어집니다.
+
+[Herdr 레이아웃 및 모드 문서](https://github.com/herdrdev/herdr-app/blob/master/docs/mods.md#layouts-and-mods)
+
+</details>
+
+<a id="file-location"></a>
+## 2 · File Path로 생성된 파일 찾기
+
+**Codex 미리보기**에서 파일을 열었다면 터미널 상단 **Codex** 옆의 **파일 위치 P**를 누르세요. 미리보기에서 키보드 `p`를 눌러도 됩니다. 오른쪽에 **File path**와 전체 경로가 뜨고, 터미널 상단에 **Files · 복사 · Finder**가 표시됩니다. `c`는 경로 복사, `p`를 한 번 더 누르면 파일 내용으로 돌아갑니다. README에 보이는 `<h1>`, `<img>` 등은 문서에 포함된 HTML입니다.
+
+Codex 연동은 현재 터미널에 보이는 경로를 사용합니다. **File path** 화면을 닫으면 연동도 끝납니다. **Herdr 편집기**로 연 파일은 편집기가 알려 주는 경로가 바로 표시됩니다. 긴 경로는 상단에 마우스를 올려 확인하세요.
+
+- **Files**를 누르면 현재 파일이 있는 폴더가 열리고 파일이 맨 위에 강조됩니다. Files 패널을 먼저 열었다면 **파일 위치 P**를 눌러 이동하세요.
+- **복사**는 파일 이름을 포함한 전체 경로를 복사합니다. macOS에서 로컬 파일을 열었다면 **Finder**를 눌러 해당 파일을 선택할 수도 있습니다.
+- Files 패널의 **작업 폴더**를 누르면 기존 폴더로 돌아갑니다. **파일 위치**를 누르면 다시 열린 파일을 따라갑니다.
+
+설치기는 호환되는 기본 패널을 복제해 `agent-browser-pane` 또는 `agent-browser-sheet-pane`, `agent-browser-files`를 만듭니다. 원본 패널은 그대로 유지됩니다. Herdr 업데이트로 구조가 달라져 복제할 수 없는 패널은 기존 동작을 유지합니다.
+
+<a id="browser"></a>
+## 1 · Agent Browser
+
 <h1 align="center">
   <img src="docs/images/herdr-banner.svg" width="100%" alt="Herdr Agent Browser">
 </h1>
@@ -7,9 +91,9 @@
   닫아 둔 대화도 캐릭터 이름으로 찾아 이어갈 수 있습니다.</strong>
 </p>
 <p align="center">
-  <a href="https://github.com/SeongMyeong/herdr_customize_for_me/archive/refs/heads/main.zip"><strong>📦 최신 소스 ZIP</strong></a>
-  &nbsp; · &nbsp; <a href="#install">빠른 설치</a>
+  <a href="#install">선택 설치</a>
   &nbsp; · &nbsp; <a href="#preview">작업 미리보기</a>
+  &nbsp; · &nbsp; <a href="#file-location">파일 위치</a>
   &nbsp; · &nbsp; <a href="#history">세션 기록</a>
   &nbsp; · &nbsp; <a href="#characters">캐릭터 만들기</a>
   &nbsp; · &nbsp; <a href="#xp">토큰과 레벨</a>
@@ -34,37 +118,6 @@
 **Agents**는 Space를 접어도 계속 갱신됩니다. 작업 중인 캐릭터가 맨 앞에 오고, 응답 요청과 오류, 서브에이전트가 작업 중인 캐릭터가 뒤따릅니다. **활동만**을 누르면 이 항목들만 남습니다.
 
 **전체**에서는 모든 Space의 **완료·대기** 카드를 모아 가장 최근에 작업을 마친 캐릭터부터 보여줍니다. 완료 카드를 열어 대기로 바뀌어도 순서는 유지됩니다. 아직 작업을 마친 적이 없거나 완료 시각을 알 수 없는 카드는 이 목록의 끝에 표시됩니다.
-
-<a id="install"></a>
-## 🚀 빠른 설치
-
-**macOS 또는 Linux**에서 Herdr 데스크톱, `hc`, Python 3.9 이상이 필요합니다. Herdr를 한 번 열어 기본 레이아웃을 만든 뒤 [소스 ZIP](https://github.com/SeongMyeong/herdr_customize_for_me/archive/refs/heads/main.zip)을 풀거나 저장소를 체크아웃하세요.
-
-- **macOS**에서는 Finder에서 **Herdr에 적용.command**를 더블클릭하세요. 설치와 모드 검사, 레이아웃 전환까지 진행합니다.
-- **터미널**에서는 `install.py`가 있는 폴더에서 다음 명령을 실행하세요.
-
-```sh
-app_profile="${HERDR_APP_HOME:-${XDG_CONFIG_HOME:-$HOME/.config}/herdr-app}"
-python3 install.py
-herdr-app check "$app_profile/mods/agent-browser"
-herdr-app do layout.switch --name agent-browser
-```
-
-> [!IMPORTANT]
-> 기본 설치는 Codex의 `hooks.json`에 세션 시작을 감지하는 `SessionStart` 훅을 추가합니다. Codex에서 `/hooks`로 명령을 검토하고 신뢰하세요. 이미 열려 있는 대화는 [모든 로컬 Space에서 자동으로 찾습니다](#sessions).
-
-<details>
-<summary><strong>수동 설치 옵션 · 업데이트 · 원래 레이아웃으로 돌아가기</strong></summary>
-
-- 자동 연결 훅을 추가하지 않으려면 첫 설치 명령으로 `python3 install.py --no-codex-hook`을 사용하세요.
-- 현재 레이아웃에 Spaces와 Agents 블록이 없다면 `python3 install.py --layout main`으로 기본 레이아웃을 사용하세요.
-- 설치기는 개인 레이아웃 `agent-browser`를 별도로 만듭니다. Herdr 레이아웃 선택기에서 원래 레이아웃과 **Agent Browser** 사이를 전환할 수 있습니다.
-- 설치 위치는 `HERDR_APP_HOME`, `$XDG_CONFIG_HOME/herdr-app`, `~/.config/herdr-app` 순으로 결정합니다. 모드는 `mods/agent-browser/`, 레이아웃은 `layouts/agent-browser.json`에 설치됩니다. 다른 프로필은 `--app-home`과 `--codex-home`으로 지정하세요.
-- Herdr를 업데이트한 뒤 기본 화면이 보이면 **Agent Browser**를 다시 선택하세요. 모드 자체를 업데이트하려면 새 배포본에서 설치기를 다시 실행하세요. 같은 Herdr 프로필을 사용하면 즐겨찾기와 저장한 캐릭터를 이어서 쓸 수 있습니다.
-
-[Herdr 레이아웃 및 모드 문서](https://github.com/herdrdev/herdr-app/blob/master/docs/mods.md#layouts-and-mods)
-
-</details>
 
 <a id="preview"></a>
 ## 🔎 캐릭터로 작업 미리보기
@@ -220,7 +273,12 @@ Codex는 기본으로 등록됩니다. 다른 AI는 **AI 관리 → ＋ AI 추�
 </details>
 
 <details>
-<summary><strong>개발 · 테스트 · 배포</strong></summary>
+<summary><strong>새 기능을 메뉴에 추가하기 · 개발 · 테스트 · 배포</strong></summary>
+
+1. 기능별 파일을 `mods/<기능 ID>/`에 둡니다. 예를 들어 시계를 추가한다면 `mods/clock/`을 만듭니다.
+2. `install.py`의 `add_browser`와 `add_file_locations`처럼 레이아웃에 기능을 연결하는 함수를 만듭니다. `update`가 참일 때만 설치 대상 파일을 `files`에 담으세요. 다른 기능을 설치할 때도 기존 레이아웃 연결은 유지해야 합니다.
+3. `FEATURES` 마지막에 `"clock": Feature("Clock", "시계", ("clock",), add_clock)`을 추가합니다. 등록 순서대로 번호가 붙어 3번과 전체 설치에 자동으로 포함됩니다. 기존 번호와 설치 기록을 유지하도록 순서와 ID를 보존하세요.
+4. README의 선택 표와 설치 테스트를 갱신하세요. 배포 스크립트는 `mods/` 아래의 Python, JS, JSON, SVG 파일을 포함합니다. 다른 형식의 리소스가 필요하면 `scripts/package.py`에도 등록하세요.
 
 ```sh
 python3 -m unittest discover -s tests
@@ -228,6 +286,6 @@ node --test tests/*.test.mjs
 python3 scripts/package.py
 ```
 
-설치 파일은 `dist/herdr-agent-browser.zip`에 생성됩니다. [GitHub Actions](https://github.com/SeongMyeong/herdr_customize_for_me/actions/workflows/release.yml)는 push와 pull request에서 테스트와 패키징을 실행합니다. `v0.1.0` 형식의 버전 태그를 올리면 검증한 ZIP을 [GitHub Releases](https://github.com/SeongMyeong/herdr_customize_for_me/releases)에 첨부합니다.
+설치 파일은 `dist/herdr-custom.zip`에 생성됩니다. [GitHub Actions](https://github.com/SeongMyeong/herdr_customize_for_me/actions/workflows/release.yml)는 push와 pull request에서 테스트와 패키징을 실행합니다. `v0.1.0` 형식의 버전 태그를 올리면 검증한 ZIP을 [GitHub Releases](https://github.com/SeongMyeong/herdr_customize_for_me/releases)에 첨부합니다.
 
 </details>
