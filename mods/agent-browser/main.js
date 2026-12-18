@@ -108,17 +108,20 @@ export default class AgentBrowser extends View {
     }
   }
 
-  syncCodex(rows, cx) {
+  syncSessions(rows, cx) {
     if (this.syncing) return;
-    const byCLI = new Map();
+    // Codex threads are matched by folder and title; Claude Code names its session per process.
+    const byCLI = new Map(), claude = [];
     for (const {row} of rows) {
-      if (row.profile?.adapter !== "codex" || row.term.state !== "live" || !/^t[0-9a-z]+$/.test(row.address)) continue;
+      if (row.term.state !== "live" || !/^t[0-9a-z]+$/.test(row.address)) continue;
+      if (row.profile?.adapter === "claude") { claude.push(row.address); continue; }
+      if (row.profile?.adapter !== "codex") continue;
       const cli = row.profile.argv[0];
       if (!byCLI.has(cli)) byCLI.set(cli,[]);
       byCLI.get(cli).push(row.address);
     }
-    if (!byCLI.size) return;
-    const signature = JSON.stringify([...byCLI]);
+    if (!byCLI.size && !claude.length) return;
+    const signature = JSON.stringify([...byCLI, claude]);
     if (this.synced === signature && Date.now() < this.syncAfter) return;
     this.synced = signature;
     this.syncAfter = Date.now() + 20000;
@@ -128,6 +131,10 @@ export default class AgentBrowser extends View {
         for (const [cli,addresses] of byCLI) {
           const args = [appHome()+"/mods/agent-browser/bridge.py","sync-codex",cli,...addresses];
           const result = await exec(python(), args, {timeout:15000});
+          if (result.code === 0 && JSON.parse(result.stdout)?.length) cx.notify();
+        }
+        if (claude.length) {
+          const result = await exec(python(), [appHome()+"/mods/agent-browser/bridge.py","sync-claude",...claude], {timeout:15000});
           if (result.code === 0 && JSON.parse(result.stdout)?.length) cx.notify();
         }
       } catch { /* Discovery is optional. Keep polling already connected terminals. */ }
@@ -146,7 +153,7 @@ export default class AgentBrowser extends View {
       const seen = [];
       for (const group of all) walk(group.roots,row => { if (row.isAgent) seen.push({row,remote:group.space.machine}); });
       observe(seen);
-      this.syncCodex(seen.filter(item => !item.remote),cx);
+      this.syncSessions(seen.filter(item => !item.remote),cx);
     }
     const wanted = this.requests(all);
     const current = new Set(wanted.map(x => keyOf(x.row,x.detail)));

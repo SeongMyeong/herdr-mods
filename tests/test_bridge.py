@@ -129,6 +129,41 @@ class BridgeTests(unittest.TestCase):
                 processes.stop_process(terminal, 'codex', 70, owned[0]['identity'], True)
             self.assertIn(send.call_args.args[2], (signal.SIGTERM, getattr(signal, 'SIGKILL', None)))
 
+    def test_claude_started_by_hand_is_linked_from_its_process_registry_and_followed(self):
+        with tempfile.TemporaryDirectory() as temp:
+            sessions = Path(temp) / 'sessions'
+            sessions.mkdir()
+            def register(pid, session, owner=None):
+                (sessions / ('%d.json' % pid)).write_text(json.dumps({'pid': owner or pid, 'sessionId': session}), encoding='utf-8')
+            register(40, 'aaaaaaaa-1111')
+            register(41, 'bbbbbbbb-2222', owner=99)
+            register(42, 'cccccccc-3333')
+            register(43, 'dddddddd-4444')
+            terms = {
+                't1': {'address': 't1', 'state': 'live', 'labels': {}, 'foreground': {'pid': 40, 'argv': ['claude'], 'name': '2.1.0'}},
+                't2': {'address': 't2', 'state': 'live', 'labels': {}, 'foreground': {'pid': 41, 'argv': ['claude']}},
+                't3': {'address': 't3', 'state': 'live', 'labels': {}, 'foreground': {'pid': 42, 'argv': ['/bin/zsh']}},
+                't4': {'address': 't4', 'state': 'live', 'foreground': {'pid': 43, 'argv': ['/usr/local/bin/claude']},
+                       'labels': {'agent-browser.run': 'r', 'agent-browser.session.r': '["claude","r","from-hook"]'}},
+                't5': {'address': 't5', 'state': 'exited', 'labels': {}, 'foreground': {'pid': 40, 'argv': ['claude']}},
+            }
+            with patch.dict(os.environ, {'CLAUDE_CONFIG_DIR': temp}), \
+                    patch.object(self.bridge, 'terminal_for', side_effect=lambda a: terms[a]), \
+                    patch.object(self.bridge, 'label') as label:
+                self.assertEqual(self.bridge.sync_claude(['t1', 't2', 't3', 't4', 't5', 'bad address']), ['t1'])
+                label.assert_called_once_with('t1', {'session': '["claude","",' + '"aaaaaaaa-1111",40]'})
+                # /clear starts a new session in the same process: the discovered binding follows it.
+                terms['t1']['labels'] = {'agent-browser.session': '["claude","","aaaaaaaa-1111",40]'}
+                register(40, 'eeeeeeee-5555')
+                label.reset_mock()
+                self.assertEqual(self.bridge.sync_claude(['t1']), ['t1'])
+                label.assert_called_once_with('t1', {'session': '["claude","","eeeeeeee-5555",40]'})
+                terms['t1']['labels'] = {'agent-browser.session': '["claude","","eeeeeeee-5555",40]'}
+                self.assertEqual(self.bridge.sync_claude(['t1']), [], 'an unchanged binding is not rewritten')
+                # A binding the user chose is never replaced.
+                terms['t1']['labels'] = {'agent-browser.session': '["claude","","picked"]'}
+                self.assertEqual(self.bridge.sync_claude(['t1']), [])
+
     def test_nested_start_cannot_take_over_parent_or_other_provider(self):
         current = {'agent-browser.run':'abc','agent-browser.session.abc':'["codex","abc","original"]'}
         env = {'HC_TERMINAL_ID':'t3', 'HERDR_BROWSER_RUN':'abc','HERDR_BROWSER_ADAPTER':'codex'}

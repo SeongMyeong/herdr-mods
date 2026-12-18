@@ -754,6 +754,11 @@ test("automatic session discovery covers folded local Spaces and leaves remote t
   state.spaces.push({id:"remote",name:"Other",machine:"remote"});
   state.agents.push({address:"remote/t55",space:"remote",app:"codex",status:"idle"});
   state.terminals.push({address:"remote/t55",state:"live"});
+  // Claude Code typed into a shell: no hook ever names its session, so discovery links it.
+  state.shared[key] = [{id:"codex",name:"Codex",adapter:"codex",argv:["codex"],enabled:true},
+    {id:"cc",name:"Claude",adapter:"claude",argv:["claude"],enabled:true}];
+  state.agents.push({address:"t4",space:"s1",app:"claude",status:"idle",title:"Plan"});
+  state.terminals.push({address:"t4",state:"live"});
   for (const term of state.terminals) term.labels = {};
   const screen = view();
   click(screen,"pin-s:s1"); click(screen,"fold-other-spaces");
@@ -761,10 +766,20 @@ test("automatic session discovery covers folded local Spaces and leaves remote t
   screen.poll(cx); await flush();
   assert.equal(syncs().length,1);
   assert.deepEqual(syncs()[0][1].slice(3).sort(),["t1","t2","t3"]);
+  const claudeSyncs = () => state.calls.filter(([cmd,args])=>cmd==="python3" && args[1]==="sync-claude");
+  assert.deepEqual(claudeSyncs().map(([,args]) => args.slice(2)),[["t4"]]);
   screen.poll(cx); await flush();
   assert.equal(syncs().length,1);
+  assert.equal(claudeSyncs().length,1);
   state.terminals[1].labels["agent-browser.session"]=JSON.stringify(["codex","","connected",100]);
   state.data={nodes:[],detail:[],totalTokens:860000};
   screen.poll(cx); await flush();
   assert.ok(texts(part(screen,"card-t2")).includes("Lv.3"));
+  // Linking keeps the portrait and start day the unlinked terminal already showed.
+  const sessions = () => state.shared["agent-browser.characters.v1"].sessions;
+  const before = Object.entries(sessions()).find(([k]) => k.startsWith('["terminal","t4"'))[1];
+  state.terminals.find(t => t.address === "t4").labels["agent-browser.session"]=JSON.stringify(["claude","","claude-session",200]);
+  screen.poll(cx); await flush();
+  const after = sessions()[JSON.stringify(["claude","","claude-session"])];
+  assert.deepEqual([after.avatar, after.since, after.tokens], [before.avatar, before.since, 860000]);
 });
