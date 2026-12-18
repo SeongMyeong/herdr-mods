@@ -252,7 +252,7 @@ Codex is registered by default. To add another tool, go to **AI 관리 → ＋ A
 | Adapter | Behavior |
 |---|---|
 | **Codex** | Use the same CLI and `CODEX_HOME`. The experimental App Server supplies descendants of the linked parent thread. Without a shared daemon the mod uses the last turn, which may lag after a crash. |
-| **Claude Code** | Enter `claude` and choose the Claude Code adapter. Only sessions launched from the sidebar load its plugin. Existing settings and arguments are preserved. Events are saved under `data/agent-browser/claude/` in Herdr’s app home. |
+| **Claude Code** | Enter `claude` and choose the Claude Code adapter. Only sessions launched from the sidebar load its plugin. A `claude` you start yourself in a terminal is linked within about 20 seconds, so its token usage still counts. Existing settings and arguments are preserved. Events are saved under `data/agent-browser/claude/` in Herdr’s app home. |
 | **터미널만** (Terminal only) | Shows the registered CLI and child terminals created by `hc run`. |
 | **외부 어댑터** (External adapter) | A local executable supplies task relationships, status, activity and optional XP data. |
 

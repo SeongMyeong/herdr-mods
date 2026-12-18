@@ -117,6 +117,56 @@ def sync_codex(addresses, threads):
     return sorted(changed)
 
 
+def claude_session(pid):
+    """The session a running Claude Code process reports in its own registry file."""
+    config = Path(os.environ.get('CLAUDE_CONFIG_DIR') or Path.home() / '.claude').expanduser()
+    try:
+        with open(config / 'sessions' / ('%d.json' % pid), encoding='utf-8') as stream:
+            data = json.load(stream)
+    except (OSError, ValueError):
+        return None
+    session = data.get('sessionId') if isinstance(data, dict) else None
+    if data.get('pid') != pid or not isinstance(session, str) or not re.fullmatch(r'[0-9A-Za-z-]{8,80}', session):
+        return None
+    return session
+
+
+def sync_claude(addresses):
+    """Link Claude Code started by hand in a terminal, and follow it across /clear and /resume."""
+    changed = []
+    for address in set(addresses):
+        if not re.fullmatch(r't[0-9a-z]+', address):
+            continue
+        try:
+            term = terminal_for(address)
+            foreground = term.get('foreground') or {}
+            pid = foreground.get('pid')
+            argv = foreground.get('argv') or ['']
+            program = os.path.basename(str(argv[0])).lower()
+            if (term.get('address') != address or term.get('state') != 'live' or type(pid) is not int
+                    or program.rsplit('.', 1)[0] != 'claude'):
+                continue
+            session = claude_session(pid)
+            if not session:
+                continue
+            labels = term.get('labels') or {}
+            token = labels.get(KEY + 'run', '')
+            field = 'session.' + token if token else 'session'
+            binding = ['claude', token, session, pid]
+            old = labels.get(KEY + field)
+            if old:
+                prior = json.loads(old)
+                # Leave hook and manual bindings alone: only discovery's own four-field bindings move.
+                if (not isinstance(prior, list) or len(prior) != 4 or prior[:2] != binding[:2]
+                        or type(prior[3]) is not int or prior == binding):
+                    continue
+            label(address, {field: compact(binding)})
+            changed.append(address)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+    return sorted(changed)
+
+
 def process_action(address, program, stop=None):
     import processes
     if not re.fullmatch(r't[0-9a-z]+', address) or not program:
@@ -265,6 +315,8 @@ def main(args):
     elif action == 'sync-codex':
         import codex_adapter
         print(compact(sync_codex(args[1:], codex_adapter.live_sessions(args[0]))))
+    elif action == 'sync-claude':
+        print(compact(sync_claude(args)))
     elif action == 'process-list':
         print(compact(process_action(*args)))
     elif action == 'process-stop':

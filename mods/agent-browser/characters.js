@@ -40,7 +40,9 @@ export function observe(rows, now = Date.now()) {
   let changed = false;
   for (const {row,totalTokens,startedAt} of rows) {
     const key = sessionKey(row);
-    const record = data.sessions[key] || {};
+    // A terminal linked to its session a moment after it started keeps the portrait and start day it had.
+    const launch = row.session ? data.sessions[launchKey(row)] : null;
+    const record = data.sessions[key] || (launch ? {since:launch.since, avatar:launch.avatar} : {});
     const hero = owner(row,data);
     const start = Number.isSafeInteger(startedAt) && startedAt > 0 && startedAt <= now ? startedAt : now;
     const since = Math.min(record.since || now, start);
