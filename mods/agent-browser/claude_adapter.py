@@ -486,6 +486,35 @@ def _root_tokens(path, session):
     return sum(messages.values()) if messages else None
 
 
+def _root_model(path):
+    """The model and effort of the session's latest reply, from the end of its transcript."""
+    try:
+        with open(path, 'rb') as stream:
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(max(0, size - 1024 * 1024))
+            lines = stream.read(1024 * 1024).splitlines()
+    except (OSError, TypeError):
+        return None
+    for line in reversed(lines):
+        if b'"assistant"' not in line or b'"model"' not in line:
+            continue
+        try:
+            event = json.loads(line)
+            if event.get('type') != 'assistant' or event.get('isSidechain'):
+                continue
+            ident = event['message'].get('model')
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            continue
+        # Claude Code labels its own local notices "<synthetic>"; they name no model.
+        if isinstance(ident, str) and ident and not ident.startswith('<'):
+            model = {'id': ident[:80]}
+            effort = event.get('effort')
+            if isinstance(effort, str) and effort:
+                model['effort'] = effort[:20]
+            return model
+    return None
+
+
 def snapshot(session: str, detail: Optional[str] = None, usage=True) -> dict:
     """Return children for this session and public activity for the selected id."""
     result = {'nodes': [], 'detail': []}
@@ -521,6 +550,9 @@ def snapshot(session: str, detail: Optional[str] = None, usage=True) -> dict:
     if pending or reply:
         result['rootStatus'] = 'blocked'
     if not detail:
+        model = _root_model(root_path) if root_path else None
+        if model:
+            result['model'] = model
         preview = _preview(root_path, session, root, pending, reply)
         if preview:
             result['preview'] = preview

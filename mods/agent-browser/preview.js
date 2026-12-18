@@ -1,7 +1,9 @@
+import { svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { terminalRows, theme } from "herdr";
 import { hint, line, text } from "./controls.js";
 import { portrait } from "./characters.js";
+import { weaponOf } from "./weapons.js";
 
 const clip = value => typeof value === "string" ? value.trim().slice(0,240) : "";
 
@@ -60,6 +62,15 @@ export function previewCard(item,hero,spaceName,statusLabel) {
     .child(text(spaceName + (branch ? "  /  " + branch : "")).font_semibold().truncate());
   if (row.cwd || item.space.folder) project.child(hint(row.cwd || item.space.folder).truncate());
   panel.child(project);
+  const weapon = weaponOf(item.model);
+  if (weapon) {
+    panel.child(line().gap(8).rounded(6).p(8).bg(t.input)
+      .child(svg(weapon.path).w(22).h(22).flex_none().text_color(weapon.color))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(line().gap(6).child(text(weapon.title,12.5).font_semibold().text_color(weapon.color))
+          .child(hint(weapon.label).text_color(weapon.color)))
+        .child(hint(weapon.name + (weapon.effort ? "  ·  추론 " + weapon.effort : "") + "  ·  " + weapon.model).truncate())));
+  }
   function section(label, value, tone = t.muted) {
     if (value) panel.child(v_flex().gap(3).child(hint(label).text_color(tone)).child(text(value,12.5)));
   }

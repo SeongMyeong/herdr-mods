@@ -7,7 +7,8 @@ import { HistoryView } from "./history.js";
 import { Forms } from "./forms.js";
 import { ProcessView } from "./process-view.js";
 import { observe, sessionKey } from "./characters.js";
-import { badge, party } from "./party.js";
+import { badge, party, weaponTag } from "./party.js";
+import { weaponOf } from "./weapons.js";
 
 const treeKey = "agent-browser.tree.v1";
 const keyOf = (row, detail = "") => JSON.stringify([row.address, row.session, row.profile.id,
@@ -95,7 +96,8 @@ export default class AgentBrowser extends View {
       (row.status !== "working" || cached.hostStatus === "working");
     const preview = fresh && (cached.hostStatus === row.status || (cached.hostStatus === "done" && row.status === "idle")) ?
       cached.data?.preview : null;
-    return {cached,list,working,preview,status:waiting ? "blocked" : row.status};
+    // The model changes only on /model or a new turn: show the last one known, fresh or not.
+    return {cached,list,working,preview,model:cached?.data?.model ?? null,status:waiting ? "blocked" : row.status};
   }
 
   jump(item) {
@@ -208,8 +210,11 @@ export default class AgentBrowser extends View {
     const icon = row.isAgent ? (depth ? "subagent" : "agent") : "terminal";
     if (this.tree) body.child(treeIcon(icon, icon === "agent" ? t.foreground : t.muted));
     const focus = () => run(row.hasPane ? "pane.focus" : "terminal.peek", {terminal:row.address});
-    const {cached,list,working,status} = this.activity(row);
-    body.child(nameButton(key, row.title, focus, row.title + " · " + row.address)).child(badge(status));
+    const {cached,list,working,status,model} = this.activity(row);
+    body.child(nameButton(key, row.title, focus, row.title + " · " + row.address));
+    const weapon = weaponOf(model);
+    if (weapon) body.child(weaponTag("weapon-" + key, weapon, 10.5));
+    body.child(badge(status));
     if (working) body.child(text(working + "개 작업 중",10).text_color(t.muted).tooltip("작업 중인 내부 서브에이전트 수"));
     if (row.isAgent && row.processProgram && !remote && !row.address.includes("/") && row.term.state === "live") {
       body.child(button("processes-" + key, "프로세스", () => open("processes", {
@@ -310,9 +315,9 @@ export default class AgentBrowser extends View {
       group.running = 0;
       walk(group.roots, row => {
         if (!row.isAgent) return;
-        const {status,working,preview} = this.activity(row);
+        const {status,working,preview,model} = this.activity(row);
         if (status === "working") group.running++;
-        items.push({space:group.space,row,status,working,preview});
+        items.push({space:group.space,row,status,working,preview,model});
       });
     }
     const {pinned,others} = spaceSections(all);

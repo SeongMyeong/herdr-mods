@@ -158,6 +158,21 @@ For each session the mod keeps the highest cumulative count seen. It sums those 
 
 Days together start at the earliest known session start or first observation. Older characters appear first in the saved list.
 
+<a id="weapons"></a>
+### See each agent's model as a weapon
+
+Each card, Space row and preview shows the model the agent is using as a weapon. A stronger model carries a rarer weapon, and the reasoning effort is its enhancement level: `Opus 5.5 +2` is an Opus 5.5 at medium effort. Hover over it for the exact model ID.
+
+| Weapon | Rarity | Models |
+| --- | --- | --- |
+| 별빛 성검 (Star blade) | 전설 (Legendary) | Claude Fable, Mythos · GPT Astra |
+| 룬 전투도끼 (Rune battle axe) | 영웅 (Epic) | Claude Opus · GPT Sol, Pro |
+| 기사의 장검 (Knight's longsword) | 희귀 (Rare) | Claude Sonnet · GPT Terra and other GPT models |
+| 강철 단검 (Steel dagger) | 고급 (Uncommon) | Claude Haiku · GPT Luna, Mini |
+| 나무 몽둥이 (Wooden club) | 일반 (Common) | Any other model |
+
+Effort maps to `+1` low, `+2` medium, `+3` high, `+4` xhigh and `+5` max. The model comes from the session's own log, so it appears after the agent's first reply and follows `/model` changes.
+
 <a id="sessions"></a>
 ### Link Codex sessions and inspect subagents
 

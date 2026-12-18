@@ -82,6 +82,29 @@ class CodexAdapterTests(unittest.TestCase):
             root["path"] = str(outside)
             self.assertNotIn("totalTokens",read())
 
+    def test_model_and_effort_come_from_the_latest_turn_of_the_bound_rollout(self):
+        with tempfile.TemporaryDirectory() as home, patch.dict(os.environ, {"CODEX_HOME":home}):
+            folder = Path(home) / "sessions"
+            folder.mkdir()
+            path = folder / "rollout-2026-root.jsonl"
+            root = {"id":"root","path":str(path),"status":{"type":"active"}}
+            async def request(method, params):
+                if method == "thread/list": return {"data":[]}
+                if method == "thread/read": return {"thread":root}
+                if method == "thread/turns/list": return {"data":[]}
+                self.fail(method)
+            read = lambda detail=None: asyncio.run(codex_adapter.collect(request,"root",detail))
+            data = [{"type":"session_meta","payload":{"id":"root"}},
+                    {"type":"turn_context","payload":{"model":"gpt-6-luna","effort":"low"}},
+                    {"type":"response_item","payload":{"text":"mentions \"turn_context\" and \"model\""}},
+                    {"type":"turn_context","payload":{"model":"gpt-6.3-astra","effort":"xhigh"}},
+                    {"type":"turn_context","payload":{"effort":"high"}}]
+            path.write_text("".join(json.dumps(d)+"\n" for d in data), encoding="utf-8")
+            self.assertEqual(read()["model"], {"id":"gpt-6.3-astra","effort":"xhigh"})
+            self.assertNotIn("model", read("child"), "a detail read is about another thread")
+            path.write_text(json.dumps({"type":"session_meta","payload":{"id":"other"}}) + "\n" + json.dumps(data[1]) + "\n", encoding="utf-8")
+            self.assertNotIn("model", read())
+
     def test_usage_is_scoped_to_the_bound_thread_and_skips_partial_totals(self):
         async def request(method, params):
             if method == "thread/list":

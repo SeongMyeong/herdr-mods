@@ -783,3 +783,46 @@ test("automatic session discovery covers folded local Spaces and leaves remote t
   const after = sessions()[JSON.stringify(["claude","","claude-session"])];
   assert.deepEqual([after.avatar, after.since, after.tokens], [before.avatar, before.since, 860000]);
 });
+
+test("each model is a weapon: rarer for stronger models, enhanced by reasoning effort", async () => {
+  const {weaponOf, modelName, tierOf} = await import("../mods/agent-browser/weapons.js");
+  assert.deepEqual(["claude-fable-5-2","claude-mythos-5","gpt-6.3-astra","claude-opus-5-5","gpt-6.1-sol","claude-sonnet-5-5",
+    "gpt-5.6-terra","claude-haiku-5-5","gpt-6-luna","gpt-5-mini","gpt-5-nano","gpt-5","codex-auto-review","llama-4"].map(tierOf),
+    [5,5,5,4,4,3,3,2,2,2,1,3,1,1]);
+  assert.equal(tierOf(""),0);
+  assert.equal(modelName("claude-opus-5-5"),"Opus 5.5");
+  assert.equal(modelName("claude-3-5-sonnet-20241022"),"Sonnet 3.5");
+  assert.equal(modelName("claude-fable-5-2[1m]"),"Fable 5.2");
+  assert.equal(modelName("gpt-6.3-astra"),"GPT-6.3 Astra");
+  assert.equal(modelName("o4-mini"),"o4-mini");
+  const legendary = weaponOf({id:"claude-fable-5-2",effort:"high"});
+  assert.deepEqual([legendary.weapon,legendary.label,legendary.plus,legendary.title,legendary.effort],["별빛 성검","전설",3,"별빛 성검 +3","높음"]);
+  assert.equal(legendary.path,"mods/agent-browser/icons/weapons/starblade.svg");
+  assert.equal(weaponOf({id:"gpt-6-luna"}).title,"강철 단검");
+  assert.equal(weaponOf({id:"x",effort:"warp"}).plus,null);
+  assert.equal(weaponOf(null),null);
+  assert.equal(weaponOf({id:""}),null);
+});
+
+test("the card, the Space tree and the preview show the weapon of the model in use", async () => {
+  partyFixture();
+  state.data = {nodes:[],detail:[],model:{id:"claude-opus-5-5",effort:"xhigh"}};
+  const screen = view();
+  click(screen,"pin-s:s1");
+  screen.poll(cx); await flush();
+  const tag = part(screen,"weapon-card-t1");
+  assert.ok(tag, "the party card carries the weapon");
+  assert.equal(tag.items[0].svgPath,"mods/agent-browser/icons/weapons/axe.svg");
+  assert.ok(texts(tag).includes("Opus 5.5 +4"));
+  const hover = texts(part(screen,"preview-t1").panel).join(" ");
+  assert.ok(hover.includes("룬 전투도끼 +4") && hover.includes("영웅") && hover.includes("추론 매우 높음") && hover.includes("claude-opus-5-5"), hover);
+  const tree = treeView();
+  tree.poll(cx); await flush();
+  assert.ok(texts(part(tree,"weapon-t:t1")).includes("Opus 5.5 +4"), "the Space tree row names the model too");
+  delete state.shared["agent-browser.tree.v1"];
+  // A session that has not answered yet shows no weapon rather than a guess.
+  state.data = {nodes:[],detail:[]};
+  const fresh = view();
+  fresh.poll(cx); await flush();
+  assert.equal(part(fresh,"weapon-card-t1"),undefined);
+});

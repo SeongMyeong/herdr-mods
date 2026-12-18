@@ -1,9 +1,10 @@
-import { div } from "gpui-kit";
+import { div, svg } from "gpui-kit";
 import { HoverCard, v_flex } from "gpui-base";
 import { shared, setShared, theme } from "herdr";
 import { button, hint, line, open, text } from "./controls.js";
 import { book, character, collection, portrait } from "./characters.js";
 import { previewCard, waitLabel } from "./preview.js";
+import { weaponOf } from "./weapons.js";
 
 const activeKey = "agent-browser.active-only.v1";
 const rank = {working:0,blocked:1,error:2,done:4,idle:4,unknown:5};
@@ -22,6 +23,14 @@ function compareAgents(a,b) {
   const left = priority(a), right = priority(b);
   if (left !== right || left !== rank.idle) return left - right;
   return completedAt(b) - completedAt(a);
+}
+
+// The model as a weapon in its rarity colour: icon, short model name and +effort.
+export function weaponTag(id, weapon, size = 11) {
+  const tag = line().id(id).gap(3).flex_none()
+    .child(svg(weapon.path).w(size + 2).h(size + 2).flex_none().text_color(weapon.color))
+    .child(text(weapon.name + (weapon.plus ? " +" + weapon.plus : ""), size).flex_none().text_color(weapon.color));
+  return tag.tooltip(weapon.title + " · " + weapon.label + "  —  " + weapon.model + (weapon.effort ? " · 추론 " + weapon.effort : ""));
 }
 
 export function badge(status) {
@@ -50,6 +59,8 @@ function card(item, hero, jump) {
   info.child(label);
   const subtitle = line().gap(4).child(hint(hero.name).max_w("40%").flex_none().truncate().text_color(t.foreground))
     .child(text("Lv." + hero.level,10.5).flex_none().text_color(hero.total == null ? t.muted : accent));
+  const weapon = weaponOf(item.model);
+  if (weapon) subtitle.child(weaponTag("weapon-card-" + row.address, weapon, 10.5));
   const result = status === "done" && item.preview?.result;
   const summary = typeof result === "string" && result.trim() ? result.trim().slice(0,220) : row.title;
   if (summary !== spaceName && summary !== hero.name) {
