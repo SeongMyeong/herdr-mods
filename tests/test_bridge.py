@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 MOD = Path(__file__).resolve().parents[1] / 'mods' / 'agent-browser'
 sys.path.insert(0, str(MOD))
+from support import fake_cli, posix_only
 
 
 class BridgeTests(unittest.TestCase):
@@ -33,12 +34,11 @@ class BridgeTests(unittest.TestCase):
 
     def test_external_adapter_receives_only_requested_session_and_detail(self):
         with tempfile.TemporaryDirectory() as tmp:
-            path = Path(tmp) / 'my adapter'
-            path.write_text('#!' + sys.executable + '\nimport json, sys\nr=json.load(sys.stdin)\nprint(json.dumps({"nodes":[],"detail":[r["session"],r["detail"]]}))\n')
-            path.chmod(0o700)
+            path = fake_cli(Path(tmp) / 'my adapter', 'import json, sys\nr=json.load(sys.stdin)\nprint(json.dumps({"nodes":[],"detail":[r["session"],r["detail"]]}))\n')
             result = self.bridge.snapshot('external', 'A', 'B', str(path))
             self.assertEqual(result, {'nodes': [], 'detail':['A','B']})
 
+    @posix_only
     def test_process_list_uses_agent_ancestry_and_only_its_detached_jobs(self):
         terminal = {'address': 't3', 'state': 'live', 'pid': 50,
                     'foreground': {'pid': 60, 'name': 'codex'},
@@ -59,6 +59,7 @@ class BridgeTests(unittest.TestCase):
         self.assertEqual([(row['pid'], row['command']) for row in rows], [
             (70, 'npm run dev'), (71, 'node vite'), (90, 'node orphan-from-this-agent'), (91, 'node worker')])
 
+    @posix_only
     def test_process_list_protects_the_agent_and_launcher_when_wrapped(self):
         import processes
         terminal = {'state': 'live', 'pid': 50, 'foreground': {'pid': 50, 'name': 'npm'},
@@ -72,6 +73,7 @@ class BridgeTests(unittest.TestCase):
                 patch.object(processes, 'has_run_token', return_value=False):
             self.assertEqual([row['pid'] for row in processes.owned_processes(terminal, 'codex')], [80])
 
+    @posix_only
     def test_process_stop_checks_ownership_and_pid_identity_before_signaling(self):
         import processes
         terminal = {'address': 't3', 'state': 'live', 'pid': 50, 'foreground': {'pid': 50, 'name': 'codex'}}
@@ -97,6 +99,36 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual([call.args for call in send.call_args_list], [
                 (70, '100', signal.SIGTERM, None), (70, '100', signal.SIGKILL, None)])
 
+    def test_windows_process_rows_follow_the_agent_behind_an_npm_shim(self):
+        import processes
+        rows = [
+            {'ProcessId': 50, 'ParentProcessId': 4, 'Name': 'pwsh.exe', 'CommandLine': None, 'CreationDate': 1},
+            {'ProcessId': 60, 'ParentProcessId': 50, 'Name': 'cmd.exe', 'CreationDate': 2,
+             'CommandLine': 'C:\\Windows\\system32\\cmd.exe /c "C:\\Users\\me\\npm\\codex.cmd"'},
+            {'ProcessId': 61, 'ParentProcessId': 60, 'Name': 'codex.exe', 'CreationDate': 3,
+             'CommandLine': '"C:\\Program Files\\codex\\codex.exe" --model x'},
+            {'ProcessId': 70, 'ParentProcessId': 61, 'Name': 'node.exe', 'CommandLine': 'node vite', 'CreationDate': 4},
+            {'ProcessId': 80, 'ParentProcessId': 50, 'Name': 'node.exe', 'CommandLine': 'node other', 'CreationDate': 5},
+            {'ProcessId': 'bad'},
+        ]
+        terminal = {'state': 'live', 'pid': 50, 'foreground': {'pid': 60, 'name': 'codex'}}
+        with patch.object(processes, 'WINDOWS', True):
+            table = processes.parse_windows_table(json.dumps(rows))
+            self.assertEqual(table[61].executable, 'codex')
+            self.assertEqual(table[50].command, 'pwsh.exe')
+            # A single process arrives from PowerShell as an object, not a list.
+            self.assertEqual(list(processes.parse_windows_table(json.dumps(rows[0]))), [50])
+            with patch.object(processes, 'process_table', return_value=table), \
+                    patch.object(processes, 'process_version', side_effect=str):
+                owned = processes.owned_processes(terminal, 'codex.cmd')
+            self.assertEqual([(row['pid'], row['command']) for row in owned], [(70, 'node vite')])
+            with patch.object(processes, 'process_table', return_value=table), \
+                    patch.object(processes, 'process_version', return_value='70'), \
+                    patch.object(processes, 'pidfd_open', None), \
+                    patch.object(processes, 'signal_process') as send:
+                processes.stop_process(terminal, 'codex', 70, owned[0]['identity'], True)
+            self.assertIn(send.call_args.args[2], (signal.SIGTERM, getattr(signal, 'SIGKILL', None)))
+
     def test_nested_start_cannot_take_over_parent_or_other_provider(self):
         current = {'agent-browser.run':'abc','agent-browser.session.abc':'["codex","abc","original"]'}
         env = {'HC_TERMINAL_ID':'t3', 'HERDR_BROWSER_RUN':'abc','HERDR_BROWSER_ADAPTER':'codex'}
@@ -117,14 +149,16 @@ class BridgeTests(unittest.TestCase):
             self.assertIn('prompt',argv)
 
     def test_installed_claude_launch_binds_and_reports_without_global_config(self):
+        import shutil
         import subprocess
+        if not shutil.which('sh'):
+            self.skipTest('Claude Code hooks need a POSIX shell, such as Git Bash on Windows')
         with tempfile.TemporaryDirectory(prefix='agent browser smoke ') as tmp:
             root = Path(tmp)
             bin_dir = root / 'bin'
             bin_dir.mkdir()
             labels = root / 'labels.json'
-            hc = bin_dir / 'hc'
-            hc.write_text('#!' + sys.executable + '\n' + """
+            fake_cli(bin_dir / 'hc', """
 import json, os, sys
 path = os.environ['TEST_LABELS']
 try:
@@ -137,9 +171,7 @@ else:
     labels.update(dict(v.split('=',1) for v in sys.argv[3:]))
     with open(path,'w') as f: json.dump(labels,f)
 """)
-            hc.chmod(0o700)
-            cli = bin_dir / 'sample-claude'
-            cli.write_text('#!' + sys.executable + '\n' + """
+            cli = fake_cli(bin_dir / 'sample-claude', """
 import json, subprocess, sys
 from pathlib import Path
 plugin=Path(sys.argv[sys.argv.index('--plugin-dir')+1])
@@ -150,7 +182,6 @@ for name, fields in [('SessionStart',{}),('SubagentStart',{'agent_id':'child','a
     subprocess.run(['sh','-c',hooks[name][-1]['hooks'][0]['command']],input=json.dumps(record),
                    text=True,check=True)
 """)
-            cli.chmod(0o700)
             env = dict(os.environ, HERDR_APP_HOME=str(root / 'app'), HC_TERMINAL_ID='t9',
                        TEST_LABELS=str(labels), PATH=str(bin_dir) + os.pathsep + os.environ['PATH'])
             cmd = [sys.executable, str(MOD / 'bridge.py')]

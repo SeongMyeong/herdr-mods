@@ -71,7 +71,8 @@ class ClaudeAdapterTests(unittest.TestCase):
         files = [p for p in (self.home / 'herdr').rglob('*') if p.is_file()]
         self.assertTrue(files)
         for file in files:
-            self.assertEqual(file.stat().st_mode & 0o077, 0)
+            if os.name != 'nt':  # Windows profiles are private through ACLs, not mode bits.
+                self.assertEqual(file.stat().st_mode & 0o077, 0)
             data = file.read_bytes()
             for hidden in [b'DETAIL_TO_AVOID', b'PRIVATE_PATH', b'SECRET_CMD', b'SECRET_OUTPUT']:
                 self.assertNotIn(hidden, data)

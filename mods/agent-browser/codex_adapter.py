@@ -7,6 +7,7 @@ import os
 import shutil
 import signal
 import struct
+import subprocess
 from collections import defaultdict, deque
 from contextlib import suppress
 from pathlib import Path
@@ -16,6 +17,8 @@ from reply_state import asks_for_reply, excerpt
 
 
 _MAX_MESSAGE = 8 * 1024 * 1024
+# POSIX stops a reader's helpers through its process group. Windows keeps it windowless.
+_DETACHED = {"creationflags": 0x08000000} if os.name == "nt" else {"start_new_session": True}
 _SOURCE_KINDS = ["subAgentThreadSpawn", "subAgent", "subAgentReview", "subAgentCompact", "subAgentOther"]
 
 
@@ -569,8 +572,15 @@ async def _close(process):
     process.stdin.close()
     with suppress(asyncio.TimeoutError):
         await asyncio.wait_for(process.communicate(), 0.25)
-    with suppress(ProcessLookupError):
-        os.killpg(process.pid, signal.SIGKILL)
+    if os.name == "nt":
+        # No process groups: end the reader with any helpers below it, such as
+        # the Node process behind an npm .cmd shim.
+        with suppress(OSError, subprocess.SubprocessError):
+            subprocess.run(["taskkill", "/T", "/F", "/PID", str(process.pid)], capture_output=True,
+                           timeout=3, creationflags=0x08000000)
+    else:
+        with suppress(ProcessLookupError):
+            os.killpg(process.pid, signal.SIGKILL)
     with suppress(asyncio.TimeoutError):
         await asyncio.wait_for(process.communicate(), 0.5)
 
@@ -628,7 +638,7 @@ async def _connected(executable, read):
             process = await asyncio.create_subprocess_exec(
                 executable, "app-server", "proxy" if websocket else "--stdio",
                 stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
-                stderr=asyncio.subprocess.DEVNULL, limit=_MAX_MESSAGE, start_new_session=True)
+                stderr=asyncio.subprocess.DEVNULL, limit=_MAX_MESSAGE, **_DETACHED)
             conn = _Connection(process, websocket)
             await asyncio.wait_for(conn.initialize(), 1.5 if websocket else 3)
             initialized = True

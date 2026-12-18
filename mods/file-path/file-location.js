@@ -2,6 +2,18 @@ import { div } from "gpui-kit";
 import { h_flex } from "gpui-base";
 import { checking, exec, focused, layout, notify, panes, run, shared, setShared, spaces, terminalRows, terminals, theme, window } from "herdr";
 
+// Windows paths start with a drive letter or a UNC share and use either separator.
+const drive = /^(?:[A-Za-z]:[\\/]|\\\\)/;
+function filePath(path) {
+  if (typeof path !== "string" || /[\x00-\x1f…]/.test(path)) return null;
+  const windows = drive.test(path);
+  if ((!windows && !path.startsWith("/")) || /[\\/]$/.test(windows ? path : path.replace(/\\/g,""))) return null;
+  const cut = windows ? Math.max(path.lastIndexOf("/"),path.lastIndexOf("\\")) : path.lastIndexOf("/");
+  // Keep the separator of a root folder: "/" or "C:\".
+  const root = cut === 0 || (windows && /^[A-Za-z]:$/.test(path.slice(0,cut)));
+  return {name:path.slice(cut+1), cwd:path.slice(0,root ? cut+1 : cut), windows};
+}
+
 // Codex draws a separate preview *inside* the terminal. Only the P view
 // exposes its path. Don't infer a folder from a title or from chat history.
 function rightText(row, column = 0) {
@@ -45,7 +57,7 @@ function codexPreview(pane) {
       parts.push(s);
     }
     const path = parts.join("");
-    if (!path.startsWith("/") || /[\x00-\x1f…]/.test(path) || path.endsWith("/")) return null;
+    if (!filePath(path)) return null;
     return {terminal:id,path,on:spaces().find(s => s.active)?.machine ?? null};
   }
   return null;
@@ -81,10 +93,9 @@ function documentFor(pane, preview) {
   const space = spaces().find(s => s.active);
   if (!space || !doc || (doc.on ?? null) !== (space.machine ?? null)) return null;
   const path = doc.path;
-  if (typeof path !== "string" || !path.startsWith("/") || path.endsWith("/") || path.includes("\0")) return null;
-  const slash = path.lastIndexOf("/");
-  return {path, name:path.slice(slash+1), cwd:path.slice(0,slash) || "/",
-    on:doc.on ?? null, space:space.id, tab:pane.tab};
+  const parts = filePath(path);
+  if (!parts) return null;
+  return {path, ...parts, on:doc.on ?? null, space:space.id, tab:pane.tab};
 }
 
 function currentDocument() {
@@ -128,9 +139,9 @@ export function editorHeader(pane) {
     .child(pathButton(preview)).child(div().text_size(11).text_color(theme().muted).child("경로 복사  C"));
   const file = documentFor(pane,preview);
   if (!file) return null;
-  const {on,cwd,path} = file;
+  const {on,cwd,path,windows} = file;
   const full = on ? on + ": " + path : path;
-  const folder = preview ? path : cwd.length > 38 ? "…/" + cwd.split("/").slice(-2).join("/") : cwd;
+  const folder = preview ? path : cwd.length > 38 ? "…/" + cwd.split(windows ? /[\\/]/ : "/").slice(-2).join("/") : cwd;
   const row = h_flex().flex_1().min_w(0).gap(3).items_center()
     .child(div().id("file-folder").flex_1().min_w(0).truncate().text_color(theme().muted)
       .tooltip(full).child(on ? on + ": " + folder : folder));
@@ -146,6 +157,15 @@ export function editorHeader(pane) {
           if ((await exec("open",["-R","--",path])).code === 0) return;
         } catch { /* The file may have moved since it was opened. */ }
         notify({title:"Finder에서 파일을 찾을 수 없습니다",level:"error"});
+      });
+    }));
+  }
+  if (!on && window()?.platform === "windows" && windows) {
+    row.child(action("reveal-in-explorer","탐색기","파일 탐색기에서 이 파일 선택",cx => {
+      cx.spawn(async () => {
+        // Explorer reports exit code 1 even when it opens, so only a failed start is an error.
+        try { await exec("explorer.exe",["/select," + path.replace(/\//g,"\\")]); }
+        catch { notify({title:"파일 탐색기를 열 수 없습니다",level:"error"}); }
       });
     }));
   }

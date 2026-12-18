@@ -17,19 +17,31 @@ def compact(value):
     return json.dumps(value, ensure_ascii=False, separators=(',', ':'))
 
 
+WINDOWS = os.name == 'nt'
+# Helpers started from Herdr's windowless process must not flash a console.
+QUIET = {'creationflags': 0x08000000} if WINDOWS else {}
+
+
 def hc_binary():
-    return shutil.which('hc') or str(Path.home() / '.local/bin/hc')
+    found = shutil.which('hc')
+    if found:
+        return found
+    if WINDOWS:
+        # Herdr's installer links hc.exe here. A running app may predate the PATH update.
+        return str(Path(os.environ.get('LOCALAPPDATA') or Path.home() / 'AppData/Local')
+                   / 'Programs/herdr-core/hc.exe')
+    return str(Path.home() / '.local/bin/hc')
 
 
 def label(address, values):
     args = [KEY + key + '=' + value for key, value in values.items()]
     subprocess.run([hc_binary(), 'label', address, *args], check=True, timeout=3,
-                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+                   stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, **QUIET)
 
 
 def terminal_for(address):
     proc = subprocess.run([hc_binary(), 'get', address, '--json'], check=True, timeout=3,
-                          text=True, capture_output=True)
+                          text=True, encoding='utf-8', capture_output=True, **QUIET)
     result = json.loads(proc.stdout)
     return result.get('terminal', result)
 
@@ -164,8 +176,10 @@ def launch(profile_id, adapter, argv, character=''):
     if not isinstance(argv, list) or not argv or not all(isinstance(a, str) for a in argv):
         raise ValueError('실행 명령 형식이 올바르지 않습니다.')
     if adapter == 'claude':
-        os.environ['HERDR_BROWSER_BRIDGE'] = str(HERE)
-        os.environ['HERDR_BROWSER_PYTHON'] = sys.executable
+        # Claude Code runs hooks in a POSIX shell, including Git Bash on Windows,
+        # where forward slashes survive quoting and Python still accepts them.
+        os.environ['HERDR_BROWSER_BRIDGE'] = HERE.as_posix()
+        os.environ['HERDR_BROWSER_PYTHON'] = Path(sys.executable).as_posix()
         argv = claude_argv(argv)
     token = secrets.token_hex(12)
     os.environ['HERDR_BROWSER_RUN'] = token
@@ -180,11 +194,18 @@ def launch(profile_id, adapter, argv, character=''):
         except (OSError, subprocess.SubprocessError):
             print('Herdr 세션을 자동 연결하지 못했습니다. 사이드바에서 연결할 수 있습니다.', file=sys.stderr)
     binary = argv[0]
-    if '/' not in binary and not shutil.which(binary):
+    if not os.path.dirname(binary) and not shutil.which(binary):
         candidate = Path.home() / '.local' / 'bin' / binary
         if os.access(candidate, os.X_OK):
             binary = str(candidate)
-    os.execvp(binary, argv)
+    if not WINDOWS:
+        os.execvp(binary, argv)
+    # Windows has no exec: the "replaced" process would detach from the terminal.
+    # Stay as the parent, and resolve npm's .cmd shims that CreateProcess won't find.
+    try:
+        sys.exit(subprocess.run([shutil.which(binary) or binary, *argv[1:]]).returncode)
+    except KeyboardInterrupt:
+        sys.exit(130)
 
 
 def snapshot(adapter, session, detail, executable='', usage=False):
@@ -194,8 +215,8 @@ def snapshot(adapter, session, detail, executable='', usage=False):
         if not os.path.isabs(executable):
             raise ValueError('어댑터 실행 파일의 절대 경로를 입력하세요.')
         request = {'version': 1, 'session': session, 'detail': detail}
-        result = subprocess.run([executable], input=compact(request), text=True,
-                                capture_output=True, timeout=9, check=False)
+        result = subprocess.run([executable], input=compact(request), text=True, encoding='utf-8',
+                                capture_output=True, timeout=9, check=False, **QUIET)
         if result.returncode:
             raise ValueError('외부 어댑터가 종료되었습니다 (코드 %s).' % result.returncode)
         data = json.loads(result.stdout)
@@ -223,6 +244,10 @@ def history(adapter, executable='', cursor=''):
 
 
 def main(args):
+    if WINDOWS:
+        # Herdr and the CLIs exchange UTF-8, not the console's legacy code page.
+        for stream in (sys.stdin, sys.stdout, sys.stderr):
+            stream.reconfigure(encoding='utf-8', errors='replace')
     os.environ.setdefault('HERDR_APP_HOME', str(HERE.parents[2]))
     action, *args = args
     if action == 'hook':

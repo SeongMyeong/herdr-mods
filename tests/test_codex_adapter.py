@@ -11,6 +11,7 @@ from unittest.mock import patch
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "mods" / "agent-browser"))
 import codex_adapter
+from support import fake_cli, posix_only
 
 
 def child(thread_id, parent, status="idle", **fields):
@@ -367,9 +368,7 @@ class CodexAdapterTests(unittest.TestCase):
 
     def test_failing_server_reports_error(self):
         with tempfile.TemporaryDirectory() as tmp:
-            binary = Path(tmp) / "codex"
-            binary.write_text("#!/bin/sh\nexit 1\n")
-            binary.chmod(stat.S_IRWXU)
+            fake_cli(Path(tmp) / "codex", "import sys\nsys.exit(1)\n")
             with patch.dict(os.environ, {"PATH": tmp}):
                 with self.assertRaises(RuntimeError):
                     codex_adapter.snapshot("root")
@@ -391,25 +390,23 @@ send({'id':query['id'], 'result':{'data':[], 'nextCursor':None}})
 """
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "codex"
-            binary.write_text("#!" + sys.executable + "\n" + script)
-            binary.chmod(stat.S_IRWXU)
+            fake_cli(binary, script)
             with patch.dict(os.environ, {"PATH":tmp}):
                 self.assertEqual(codex_adapter.snapshot("root"), {"nodes":[], "detail":[]})
 
     def test_uses_the_registered_cli_for_apps_outside_path(self):
         with tempfile.TemporaryDirectory() as tmp:
-            binary = Path(tmp) / "custom codex"
-            binary.write_text("#!" + sys.executable + "\n" + """import json, sys
+            binary = fake_cli(Path(tmp) / "custom codex", """import json, sys
 if sys.argv[-1] == "proxy": sys.exit(1)
 for line in sys.stdin:
     message = json.loads(line)
     if "id" in message:
         print(json.dumps({"id":message["id"],"result":{"data":[]}}),flush=True)
 """)
-            binary.chmod(stat.S_IRWXU)
             with patch.dict(os.environ, {"PATH":tmp}):
                 self.assertEqual(codex_adapter.snapshot("root", executable=str(binary)), {"nodes":[], "detail":[]})
 
+    @posix_only
     def test_exiting_reader_cleans_up_helpers_it_started(self):
         script = r"""import json, os, sys, time
 if sys.argv[-1] == "proxy": sys.exit(1)
@@ -427,8 +424,7 @@ for line in sys.stdin:
         with tempfile.TemporaryDirectory() as tmp:
             marker = Path(tmp) / "leaked"
             binary = Path(tmp) / "codex"
-            binary.write_text("#!" + sys.executable + "\n" + script)
-            binary.chmod(stat.S_IRWXU)
+            fake_cli(binary, script)
             with patch.dict(os.environ, {"PATH":tmp, "READER_HELPER_MARKER":str(marker)}):
                 codex_adapter.snapshot("root")
             time.sleep(.75)
@@ -475,8 +471,7 @@ send(0x81,json.dumps({"id":query["id"],"result":{"data":[],"nextCursor":None}}).
 """
         with tempfile.TemporaryDirectory() as tmp:
             binary = Path(tmp) / "codex"
-            binary.write_text("#!" + sys.executable + "\n" + script)
-            binary.chmod(stat.S_IRWXU)
+            fake_cli(binary, script)
             with patch.dict(os.environ, {"PATH":tmp}):
                 self.assertEqual(codex_adapter.snapshot("root"), {"nodes":[], "detail":[]})
 

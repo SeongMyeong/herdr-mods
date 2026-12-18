@@ -1,6 +1,5 @@
 """Read Claude Code's session-scoped public transcript and lifecycle hooks."""
 
-import fcntl
 import json
 import os
 import re
@@ -154,6 +153,22 @@ def _merge(agent, fields, event, path, actor):
     agent.update((k, v) for k, v in fields.items() if v)
 
 
+def _lock(stream):
+    """Serialize parallel hooks. The lock ends when the stream closes."""
+    try:
+        import fcntl
+    except ImportError:
+        import msvcrt
+        for _ in range(3):
+            try:
+                # Waits up to ten seconds per attempt for another hook to finish.
+                return msvcrt.locking(stream.fileno(), msvcrt.LK_LOCK, 1)
+            except OSError:
+                continue
+        raise OSError('세션 상태 파일이 사용 중입니다.')
+    fcntl.flock(stream, fcntl.LOCK_EX)
+
+
 def record(event: dict):
     """Persist only the documented fields needed to identify and display work."""
     if not isinstance(event, dict) or event.get('hook_event_name') not in HOOK_EVENTS:
@@ -175,7 +190,7 @@ def record(event: dict):
     path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     lock = os.open(path.with_suffix('.lock'), os.O_WRONLY | os.O_CREAT, 0o600)
     with os.fdopen(lock, 'w') as stream:
-        fcntl.flock(stream, fcntl.LOCK_EX)
+        _lock(stream)
         state = _read_state(path)
         if project:
             state['project'] = project
@@ -196,12 +211,12 @@ def record(event: dict):
             _merge(entry, fields, event, transcript, actor)
         # Readers always see a complete snapshot, including during parallel hooks.
         with tempfile.NamedTemporaryFile('w', dir=path.parent, delete=False, encoding='utf8') as tmp:
-            try:
-                json.dump(state, tmp, ensure_ascii=False)
-                tmp.flush()
-                os.replace(tmp.name, path)
-            finally:
-                Path(tmp.name).unlink(missing_ok=True)
+            json.dump(state, tmp, ensure_ascii=False)
+        try:
+            # Windows can only rename a closed file.
+            os.replace(tmp.name, path)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
 
 
 def _find_project(state, session):

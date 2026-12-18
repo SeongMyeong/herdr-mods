@@ -30,7 +30,8 @@ export function parseCommand(text) {
 }
 
 const label = (term, key) => term.labels?.["agent-browser." + key];
-const basename = path => (path || "").split("/").pop().toLowerCase();
+// Windows reports `C:\...\codex.exe` or an npm `codex.cmd` shim for the same CLI.
+const basename = path => (path || "").split(/[\\/]/).pop().toLowerCase().replace(/\.(?:exe|cmd|bat)$/,"");
 export function matchProfile(term, agent, profiles) {
   const enabled = profiles.filter(p => p.enabled);
   if (term.program?.shell && !agent) return null;

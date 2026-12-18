@@ -317,6 +317,47 @@ test("Codex preview offers a path action and follows the visible P screen withou
   state.panes = [];
 });
 
+test("Windows runs the bridge with python and reveals drive paths in Explorer", async t => {
+  const {editorHeader, editorFolder} = await import("../mods/file-path/file-location.js");
+  const {absolute, basename, folderKey, launchArgs, python} = await import("../mods/agent-browser/controls.js");
+  assert.equal(python(),"python3");
+  state.home = "C:\\Users\\me\\.config\\herdr-app";
+  state.platform = "windows";
+  t.after(() => { delete state.home; delete state.platform; });
+  assert.equal(python(),"python");
+  assert.deepEqual(launchArgs({id:"codex",adapter:"codex",argv:["codex"]}).slice(0,3),
+    ["python",state.home + "/mods/agent-browser/bridge.py","launch"]);
+  assert.ok(absolute("D:/adapters/mine.exe") && absolute("\\\\server\\share\\a") && absolute("/usr/bin/a"));
+  assert.ok(!absolute("adapters\\mine.exe") && !absolute("C:relative"));
+  assert.equal(basename("C:\\Work\\Shop App\\"),"Shop App");
+  assert.equal(folderKey("C:\\Work\\Shop\\"),folderKey("c:/work/shop"));
+  assert.equal(folderKey("/Work/Shop/"),"/Work/Shop");
+  assert.notEqual(folderKey("/Work/Shop"),folderKey("/work/shop"));
+
+  partyFixture();
+  state.focused = {tab:"tab1"};
+  state.spaces[0].active = true;
+  const pane = {pane:"p1",tab:"tab1",mod:"file-editor"};
+  state.panes = [pane];
+  const path = "C:\\Users\\me\\새 폴더/결과 #1.md";
+  state.shared["file-editor.shown"] = {tab1:{path,on:null}};
+  const header = {render:()=>editorHeader(pane)};
+  assert.equal(editorFolder().cwd,"C:\\Users\\me\\새 폴더");
+  assert.equal(editorFolder().name,"결과 #1.md");
+  assert.ok(!part(header,"reveal-in-finder"));
+  part(header,"reveal-in-explorer").click({},{...cx, stop_propagation(){}});
+  await flush();
+  assert.ok(state.calls.some(([cmd,args])=>cmd==="explorer.exe" &&
+    args[0]==="/select,C:\\Users\\me\\새 폴더\\결과 #1.md"));
+  state.shared["file-editor.shown"] = {tab1:{path:"C:\\",on:null}};
+  assert.equal(editorFolder(),null);
+  state.shared["file-editor.shown"] = {tab1:{path:"D:\\notes.txt",on:null}};
+  assert.equal(editorFolder().cwd,"D:\\");
+  // A POSIX host never treats a drive-style name as an Explorer target.
+  state.platform = "macos";
+  assert.ok(!part(header,"reveal-in-explorer"));
+});
+
 test("remote editor paths stay on the same machine and never offer a local Finder action", async () => {
   const {editorHeader,editorFolder} = await import("../mods/file-path/file-location.js");
   partyFixture();

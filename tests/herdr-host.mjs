@@ -12,8 +12,8 @@ export const terminalRows = (address,from,count) => {
 };
 export const props = () => state.props, shared = key => state.shared[key];
 export const setShared = (key,value) => { state.shared[key] = value; };
-export const theme = () => ({}), checking = () => false, window = () => ({visible:true,platform:"macos"});
-export const appHome = () => "/fixture/herdr", closeOverlay = () => {};
+export const theme = () => ({}), checking = () => false, window = () => ({visible:true,platform:state.platform ?? "macos"});
+export const appHome = () => state.home ?? "/fixture/herdr", closeOverlay = () => {};
 export const run = (...args) => { state.calls.push(args); };
 export const pickFiles = async () => state.picked || null;
 export const openOverlay = options => { state.calls.push(["overlay",options]); };

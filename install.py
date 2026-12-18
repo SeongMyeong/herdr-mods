@@ -3,18 +3,25 @@
 
 import argparse
 from contextlib import ExitStack, contextmanager
-import fcntl
 import hashlib
 import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import stat
 import subprocess
 import sys
+import tempfile
 import time
 from tempfile import NamedTemporaryFile
 from typing import Callable, NamedTuple
+
+try:
+    import fcntl
+except ImportError:  # Windows
+    fcntl = None
+    import msvcrt
 
 
 NAME = "agent-browser"
@@ -22,6 +29,7 @@ MOD = Path("mods") / NAME
 CUSTOM_LAYOUT = "herdr-custom"
 PACKAGE = Path(__file__).resolve().parent / MOD
 RECEIPT = ".agent-browser-install.json"
+WINDOWS = os.name == "nt"
 HERDR_GENERATED_FILES = {"gpui-kit.d.ts", "jsconfig.json"}
 LOCATION_VIEWS = ("pane", "sheet-pane", "files")
 LOCATION_PATHS = {Path("mods") / f"{NAME}-{view}" / file for view in LOCATION_VIEWS
@@ -272,6 +280,29 @@ def add_file_locations(app, layout, files, owned, update):
         print("File Path 부분 적용 · 지원되는 패널 " + ", ".join(linked), file=sys.stderr)
 
 
+def windows_python():
+    """The interpreter name that Herdr and Codex can start without a console session."""
+    found = shutil.which("python")
+    if not found:
+        return None
+    try:
+        # The Store's placeholder alias is on PATH too, but cannot run a script.
+        ok = subprocess.run([found, "-c", "pass"], timeout=15, stdin=subprocess.DEVNULL,
+                            stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
+    except (OSError, subprocess.SubprocessError):
+        ok = False
+    return found if ok else None
+
+
+def hook_command(bridge):
+    if not WINDOWS:
+        return shlex.join(["python3", str(bridge), "hook", "codex"])
+    # Codex starts hooks through the Windows shell. Forward slashes need no
+    # escaping there, in JSON, or in a POSIX shell such as Git Bash.
+    python = "python" if windows_python() else Path(sys.executable).as_posix()
+    return subprocess.list2cmdline([python, bridge.as_posix(), "hook", "codex"])
+
+
 def merge_hook(path, raw, bridge):
     config = json_object(path, raw) if raw is not None else {}
     hooks = config.setdefault("hooks", {})
@@ -280,7 +311,7 @@ def merge_hook(path, raw, bridge):
     groups = hooks.setdefault("SessionStart", [])
     if not isinstance(groups, list):
         raise InstallError(f"Expected a SessionStart array in {path}.")
-    command = shlex.join(["python3", str(bridge), "hook", "codex"])
+    command = hook_command(bridge)
     for group in groups:
         if not isinstance(group, dict) or not isinstance(group.get("hooks"), list):
             raise InstallError(f"Check SessionStart hook groups in {path}.")
@@ -342,7 +373,7 @@ def selections(value):
 
 
 def catalog(installed):
-    print("\nHerdr Custom · 선택 설치\n")
+    print("\nHerdr Mods · 선택 설치\n")
     for number, (key, feature) in enumerate(FEATURES.items(), 1):
         status = " [설치됨]" if key in installed else ""
         print(f"  {number}  {feature.title} ({key}){status}\n     {feature.summary}")
@@ -384,14 +415,24 @@ def write_file(path, data, mode):
         return
     with NamedTemporaryFile(dir=path.parent, prefix=".agent-browser-", delete=False) as temp:
         tmp = Path(temp.name)
-        try:
-            temp.write(data)
-            temp.flush()
+        temp.write(data)
+        temp.flush()
+        if hasattr(os, "fchmod"):
             os.fchmod(temp.fileno(), mode)
-            os.replace(tmp, path)
-        finally:
-            if tmp.exists():
-                tmp.unlink()
+    try:
+        # Windows can only rename a closed file, and briefly refuses while
+        # Herdr or an antivirus scanner still reads the previous copy.
+        for attempt in range(5):
+            try:
+                os.replace(tmp, path)
+                break
+            except PermissionError:
+                if not WINDOWS or attempt == 4:
+                    raise
+                time.sleep(0.2)
+    finally:
+        if tmp.exists():
+            tmp.unlink()
 
 
 def apply(changes):
@@ -422,6 +463,23 @@ def apply(changes):
 
 @contextmanager
 def locked_directory(path):
+    if fcntl is None:
+        # Windows cannot open a directory. Share a lock file outside the profile instead.
+        name = "herdr-mods-" + hashlib.sha256(os.path.normcase(str(path)).encode("utf-8")).hexdigest()[:16] + ".lock"
+        fd = os.open(Path(tempfile.gettempdir()) / name, os.O_RDWR | os.O_CREAT)
+        try:
+            for attempt in range(6):
+                try:
+                    # Each attempt waits about ten seconds for another installer.
+                    msvcrt.locking(fd, msvcrt.LK_LOCK, 1)
+                    break
+                except OSError:
+                    if attempt == 5:
+                        raise InstallError("Another installer is still running. Retry when it finishes.")
+            yield
+        finally:
+            os.close(fd)
+        return
     # Lock the directory inode so simultaneous installers share a lock without a sidecar.
     fd = os.open(path, os.O_RDONLY)
     try:
@@ -513,9 +571,38 @@ def install(app, codex, layout_name, selected=(NAME,)):
     return target, mods, enabled
 
 
+def app_cli():
+    """Herdr's own installers add herdr-app to PATH, but an open terminal may predate that."""
+    cli = os.environ.get("HERDR_APP_CLI") or shutil.which("herdr-app")
+    if cli:
+        return cli
+    if WINDOWS:
+        local = Path(os.environ.get("LOCALAPPDATA") or Path.home() / "AppData/Local")
+        bundled = local / "Programs/herdr-app/herdr-app.exe"
+    else:
+        bundled = Path("/Applications/Herdr.app/Contents/MacOS/Herdr")
+    return str(bundled) if bundled.is_file() else "herdr-app"
+
+
+def open_window(cli, env):
+    """Start Herdr on Windows when no window answers. The macOS launcher does this itself."""
+    quiet = {"stdout": subprocess.DEVNULL, "stderr": subprocess.DEVNULL}
+    if subprocess.run([cli, "status"], env=env, timeout=10, **quiet).returncode == 0:
+        return
+    # DETACHED_PROCESS | CREATE_NEW_PROCESS_GROUP: the window outlives this console.
+    subprocess.Popen([cli], env=env, stdin=subprocess.DEVNULL, creationflags=0x00000008 | 0x00000200, **quiet)
+    for _ in range(40):
+        time.sleep(0.5)
+        if subprocess.run([cli, "status"], env=env, timeout=10, **quiet).returncode == 0:
+            return
+    raise InstallError("Herdr 창에 연결할 수 없습니다. Herdr 창을 연 뒤 다시 실행하세요.")
+
+
 def activate(app, target, mods):
-    cli = os.environ.get("HERDR_APP_CLI") or "herdr-app"
+    cli = app_cli()
     env = dict(os.environ, HERDR_APP_HOME=str(app))
+    if WINDOWS:
+        open_window(cli, env)
     for mod in mods:
         subprocess.run([cli, "check", str(app / "mods" / mod)], check=True, env=env, timeout=30)
     subprocess.run([cli, "do", "layout.switch", "--name", target], check=True, env=env, timeout=10)
@@ -531,10 +618,26 @@ def activate(app, target, mods):
     raise InstallError(f"Herdr에서 {target} 레이아웃을 선택하세요.")
 
 
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
+def default_home():
     config_home = Path(os.environ.get("XDG_CONFIG_HOME") or "~/.config")
-    default_app = Path(os.environ.get("HERDR_APP_HOME") or config_home / "herdr-app").expanduser().resolve()
+    home = Path(os.environ.get("HERDR_APP_HOME") or config_home / "herdr-app").expanduser().resolve()
+    if WINDOWS and not os.environ.get("HERDR_APP_HOME") and not (home / "layouts").is_dir():
+        # Herdr documents ~/.config/herdr-app everywhere. Also accept the usual
+        # Windows data folders in case a build keeps its profile there.
+        for name in ("APPDATA", "LOCALAPPDATA"):
+            other = Path(os.environ.get(name) or home) / "herdr-app"
+            if (other / "layouts").is_dir():
+                return other.resolve()
+    return home
+
+
+def main():
+    for stream in (sys.stdout, sys.stderr):
+        # A legacy Windows code page cannot print every menu character.
+        if hasattr(stream, "reconfigure"):
+            stream.reconfigure(errors="replace")
+    parser = argparse.ArgumentParser(description=__doc__)
+    default_app = default_home()
     parser.add_argument("--app-home", type=Path, default=default_app, help="Herdr profile directory")
     parser.add_argument("--codex-home", type=Path, default=os.environ.get("CODEX_HOME", "~/.codex"),
                         help="Codex profile directory (default: $CODEX_HOME or ~/.codex)")
@@ -564,6 +667,9 @@ def main():
             selected = installed or [NAME]
         if not (app / "layouts").is_dir():
             raise InstallError(f"Start Herdr desktop once or use --app-home to select its profile. Missing {app / 'layouts'}.")
+        if WINDOWS and NAME in selected and not windows_python():
+            print("PATH에서 python을 찾을 수 없습니다. Agent Browser는 python 명령으로 실행되므로 "
+                  "python.org 설치 프로그램의 'Add python.exe to PATH'를 선택해 설치하세요.", file=sys.stderr)
         codex = None
         lock_dirs = {app}
         if NAME in selected and not args.no_codex_hook:
@@ -585,7 +691,12 @@ def main():
         except (OSError, subprocess.SubprocessError, InstallError) as exc:
             parser.exit(1, f"설치는 완료됐지만 검사 또는 레이아웃 전환에 실패했습니다. {exc}\n")
     else:
-        prefix = "" if app == default_app else f"HERDR_APP_HOME={shlex.quote(str(app))} "
+        if app == default_app:
+            prefix = ""
+        elif WINDOWS:
+            prefix = "$env:HERDR_APP_HOME='" + str(app).replace("'", "''") + "'; "
+        else:
+            prefix = f"HERDR_APP_HOME={shlex.quote(str(app))} "
         print(f"적용 명령   {prefix}herdr-app do layout.switch --name {target}")
     if codex is not None:
         print("Codex /hooks에서 Agent Browser의 SessionStart 명령을 검토하고 신뢰한 뒤 새 세션을 시작하세요.")

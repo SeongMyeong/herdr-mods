@@ -1,4 +1,4 @@
-name: Verify and package Herdr Custom
+name: Verify and package Herdr Mods
 on:
   push:
     branches: ['**']
@@ -10,7 +10,14 @@ permissions:
 
 jobs:
   verify:
-    runs-on: macos-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    env:
+      # Windows otherwise decodes the installer's Korean menu with a legacy code page.
+      PYTHONUTF8: '1'
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,13 +26,14 @@ jobs:
       - uses: actions/setup-node@v4
         with:
           node-version: '22'
-      - run: python3 -m unittest discover -s tests
-      - run: node --test tests/*.test.mjs
-      - run: python3 scripts/package.py
+      - run: python -m unittest discover -s tests
+      - run: node --test "tests/*.test.mjs"
+      - run: python scripts/package.py
       - uses: actions/upload-artifact@v4
+        if: matrix.os == 'macos-latest'
         with:
-          name: herdr-custom
-          path: dist/herdr-custom.zip
+          name: herdr-mods
+          path: dist/herdr-mods.zip
 
   release:
     if: startsWith(github.ref, 'refs/tags/v')
@@ -36,7 +44,7 @@ jobs:
     steps:
       - uses: actions/download-artifact@v4
         with:
-          name: herdr-custom
+          name: herdr-mods
       - name: Publish the installable zip
         env:
           GH_TOKEN: ${{ github.token }}
@@ -45,4 +53,4 @@ jobs:
           if ! gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release create "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --verify-tag --generate-notes
           fi
-          gh release upload "$RELEASE_TAG" herdr-custom.zip --repo "$GITHUB_REPOSITORY" --clobber
+          gh release upload "$RELEASE_TAG" herdr-mods.zip --repo "$GITHUB_REPOSITORY" --clobber

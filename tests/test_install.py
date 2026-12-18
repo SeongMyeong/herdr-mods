@@ -12,6 +12,7 @@ from unittest.mock import patch
 
 
 REPO = Path(__file__).resolve().parents[1]
+WINDOWS = os.name == "nt"
 
 
 def save(path, value):
@@ -206,6 +207,7 @@ class InstallTests(unittest.TestCase):
         self.assertFalse(self.installed.exists())
         self.assertFalse(self.hooks.exists())
 
+    @unittest.skipIf(WINDOWS, "the stand-in herdr-app is a shell script")
     def test_activate_checks_only_selected_panels_and_switches_to_the_installed_layout(self):
         self.file_layout()
         fake = self.package / "herdr-app"
@@ -218,6 +220,41 @@ class InstallTests(unittest.TestCase):
         calls = log.read_text().splitlines()
         self.assertEqual([f"check {self.app.resolve()}/mods/agent-browser-{name}" for name in ("files","pane")],calls[:2])
         self.assertEqual(calls[2:],["do layout.switch --name herdr-custom","status"])
+
+    def installer(self):
+        spec = importlib.util.spec_from_file_location("installer_fixture", self.script)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        return module
+
+    def test_windows_hook_uses_python_on_path_or_the_running_interpreter(self):
+        installer = self.installer()
+        bridge = Path("/profile dir/mods/agent-browser/bridge.py")
+        with patch.object(installer, "WINDOWS", True):
+            with patch.object(installer, "windows_python", return_value="python"):
+                self.assertEqual(installer.hook_command(bridge),
+                                 'python "/profile dir/mods/agent-browser/bridge.py" hook codex')
+            with patch.object(installer, "windows_python", return_value=None):
+                command = installer.hook_command(bridge)
+        self.assertIn(Path(sys.executable).as_posix(), command)
+        # Reinstalling must recognize its own hook instead of adding a second one.
+        with patch.object(installer, "WINDOWS", True), patch.object(installer, "windows_python", return_value="python"):
+            first = installer.merge_hook(self.hooks, None, bridge)
+            self.assertEqual(installer.merge_hook(self.hooks, first, bridge), first)
+
+    def test_windows_profile_falls_back_to_appdata_only_without_the_documented_home(self):
+        installer = self.installer()
+        home = self.package.parent / "home"
+        roaming = self.package.parent / "roaming"
+        (roaming / "herdr-app/layouts").mkdir(parents=True)
+        env = {"HOME": str(home), "USERPROFILE": str(home), "APPDATA": str(roaming),
+               "HERDR_APP_HOME": "", "XDG_CONFIG_HOME": ""}
+        with patch.dict(os.environ, env), patch.object(installer, "WINDOWS", True):
+            self.assertEqual(installer.default_home(), (roaming / "herdr-app").resolve())
+            (home / ".config/herdr-app/layouts").mkdir(parents=True)
+            self.assertEqual(installer.default_home(), (home / ".config/herdr-app").resolve())
+        with patch.dict(os.environ, env), patch.object(installer, "WINDOWS", False):
+            self.assertEqual(installer.default_home(), (home / ".config/herdr-app").resolve())
 
     def test_main_layout_sheet_header_gets_its_own_compatible_view(self):
         self.file_layout("sheet-pane")
@@ -270,7 +307,8 @@ class InstallTests(unittest.TestCase):
             {"matcher": "resume", "hooks": [{"type": "command", "command": "my own hook"}]},
         ]}}
         save(self.hooks, config)
-        self.hooks.chmod(0o640)
+        if not WINDOWS:
+            self.hooks.chmod(0o640)
         (self.source / "__pycache__").mkdir()
         (self.source / "__pycache__/main.pyc").write_bytes(b"cache")
         source_bytes = self.base.read_bytes()
@@ -291,11 +329,19 @@ class InstallTests(unittest.TestCase):
         self.assertEqual({"layout": "agent-usage", "other": "keep"}, load(self.shared))
         hooks = load(self.hooks)
         hook = hooks["hooks"]["SessionStart"].pop()
-        self.assertEqual(["python3", str(self.installed.resolve() / "bridge.py"), "hook", "codex"],
-                         shlex.split(hook["hooks"][0]["command"]))
+        command = hook["hooks"][0]["command"]
+        if WINDOWS:
+            # Either `python` or this interpreter, then the bridge, with forward slashes throughout.
+            self.assertNotIn("\\", command)
+            self.assertIn((self.installed.resolve() / "bridge.py").as_posix(), command)
+            self.assertTrue(command.endswith(" hook codex"))
+        else:
+            self.assertEqual(["python3", str(self.installed.resolve() / "bridge.py"), "hook", "codex"],
+                             shlex.split(command))
         self.assertEqual("command", hook["hooks"][0]["type"])
         self.assertEqual(config, hooks)
-        self.assertEqual(0o640, self.hooks.stat().st_mode & 0o777)
+        if not WINDOWS:
+            self.assertEqual(0o640, self.hooks.stat().st_mode & 0o777)
         hook_bytes = self.hooks.read_bytes()
         save(self.shared, {"layout": "agent-browser"})
         self.cli()

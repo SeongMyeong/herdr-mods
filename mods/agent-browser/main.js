@@ -2,7 +2,7 @@ import { View, div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { spaces, agents, terminals, panes, run, checking, window, exec, appHome, props, theme, shared, setShared } from "herdr";
 import { groupSpaces, childRows } from "./model.js";
-import { profiles, usageKey, text, hint, button, line, column, open, close, focusRow } from "./controls.js";
+import { profiles, usageKey, text, hint, button, line, column, open, close, focusRow, python } from "./controls.js";
 import { HistoryView } from "./history.js";
 import { Forms } from "./forms.js";
 import { ProcessView } from "./process-view.js";
@@ -127,7 +127,7 @@ export default class AgentBrowser extends View {
       try {
         for (const [cli,addresses] of byCLI) {
           const args = [appHome()+"/mods/agent-browser/bridge.py","sync-codex",cli,...addresses];
-          const result = await exec("python3", args, {timeout:15000});
+          const result = await exec(python(), args, {timeout:15000});
           if (result.code === 0 && JSON.parse(result.stdout)?.length) cx.notify();
         }
       } catch { /* Discovery is optional. Keep polling already connected terminals. */ }
@@ -168,7 +168,7 @@ export default class AgentBrowser extends View {
           const args = [appHome() + "/mods/agent-browser/bridge.py", "snapshot", row.profile.adapter,
             row.session, detail, row.profile.adapter === "codex" ? row.profile.argv[0] : row.profile.executable || ""];
           if (usage) args.push(local ? "local-usage" : "usage");
-          const r = await exec("python3", args, {timeout:15000});
+          const r = await exec(python(), args, {timeout:15000});
           if (r.code !== 0) throw new Error((r.stderr || r.stdout || "어댑터 조회 실패").trim());
           const data = JSON.parse(r.stdout);
           if (!detail && row.isAgent) observe([{row,totalTokens:data.totalTokens,startedAt:data.startedAt}]);
