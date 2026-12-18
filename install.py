@@ -322,10 +322,16 @@ def merge_hook(path, raw, bridge):
     return encoded(config)
 
 
-def managed_paths():
+BROWSER_FILES = ("mod.json", "main.js", "bridge.py", "codex_adapter.py", "claude_adapter.py", "reply_state.py")
+
+
+def managed_paths(mod=NAME, required=BROWSER_FILES):
+    """Every file of one packaged mod, keyed by its path in the Herdr profile."""
+    package = PACKAGE.parent / mod
+    dest = Path("mods") / mod
     files = {}
-    for src in sorted(PACKAGE.rglob("*")):
-        rel = src.relative_to(PACKAGE)
+    for src in sorted(package.rglob("*")):
+        rel = src.relative_to(package)
         if rel.as_posix() in HERDR_GENERATED_FILES:
             continue
         if any(p.startswith(".") or p == "__pycache__" for p in rel.parts) or src.suffix in (".pyc", ".pyo"):
@@ -333,11 +339,39 @@ def managed_paths():
         if src.is_symlink():
             raise InstallError(f"Unexpected symbolic link in the distribution at {src}.")
         if src.is_file():
-            files[(MOD / rel).as_posix()] = src.read_bytes()
-    for name in ("mod.json", "main.js", "bridge.py", "codex_adapter.py", "claude_adapter.py", "reply_state.py"):
-        if (MOD / name).as_posix() not in files:
-            raise InstallError(f"Missing {PACKAGE / name}. Run the installer from the complete distribution.")
+            files[(dest / rel).as_posix()] = src.read_bytes()
+    for name in required:
+        if (dest / name).as_posix() not in files:
+            raise InstallError(f"Missing {package / name}. Run the installer from the complete distribution.")
     return files
+
+
+def add_panel(mod, required):
+    """A mod that opens from the command palette, and docks in the side panel when the layout has one."""
+    def build(app, layout, files, owned, update):
+        if update:
+            folder = app / "mods" / mod
+            if (not any(Path(k).parts[1] == mod for k in owned) and folder.exists()
+                    and any(p.name not in HERDR_GENERATED_FILES for p in folder.iterdir())):
+                raise InstallError(f"A personal folder already exists at {folder}. Move it aside and retry.")
+            files.update(managed_paths(mod, required))
+        nodes = {}
+        shown = False
+        for node, _ in layout_nodes(layout, "source layout"):
+            nodes[node.get("id")] = node
+            content = node.get("content")
+            shown = shown or (isinstance(content, dict) and content.get("mod") == mod)
+        stack = nodes.get("panel-body")
+        # Other layouts keep their shape: the palette entry opens the mod as a window instead.
+        if shown or not isinstance(stack, dict) or stack.get("type") != "stack":
+            return
+        block_id = mod
+        suffix = 2
+        while block_id in nodes:
+            block_id = f"{mod}-{suffix}"
+            suffix += 1
+        stack.setdefault("children", []).append({"id": block_id, "type": "block", "content": {"mod": mod}})
+    return build
 
 
 def digest(data):
@@ -357,6 +391,10 @@ FEATURES = {
     "agent-browser": Feature("Agent Browser", "에이전트 사이드바 · 캐릭터 · 토큰 집계", (NAME,), add_browser),
     "file-path": Feature("File Path", "파일 위치 · 경로 복사 · Files 및 Finder 연동",
                          tuple(f"{NAME}-{view}" for view in LOCATION_VIEWS), add_file_locations),
+    "run-configs": Feature("Run Configurations", "실행 구성 · JDK/Node 버전 · 프로필 · 묶음 실행", ("run-configs",),
+                           add_panel("run-configs", ("mod.json", "main.js", "model.js", "runs.py"))),
+    "db-browser": Feature("DB Browser", "MySQL · PostgreSQL · Oracle · SQLite 접속과 쿼리", ("db-browser",),
+                          add_panel("db-browser", ("mod.json", "main.js", "engine.js", "sql.js", "db.py"))),
 }
 
 

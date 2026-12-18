@@ -1,0 +1,3 @@
+{ "place": "none", "title": "DB Browser", "focusable": true, "overlay": { "width": 1080, "height": 660 },
+  "palette": [{ "title": "DB 브라우저 열기", "command": "mod.open", "args": { "name": "db-browser" }, "group": "Herdr Mods",
+    "words": "db database sql mysql mariadb postgres postgresql oracle sqlite table query console 데이터베이스 쿼리" }] }
