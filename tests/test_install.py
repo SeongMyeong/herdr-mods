@@ -45,7 +45,8 @@ class InstallTests(unittest.TestCase):
     def setUp(self):
         temp = tempfile.TemporaryDirectory(prefix="herdr pack's ")
         self.addCleanup(temp.cleanup)
-        root = Path(temp.name)
+        # Windows temp paths can use 8.3 short names, which the installer expands.
+        root = Path(temp.name).resolve()
         self.app = root / "app"
         self.codex = root / "codex"
         self.package = root / "distribution"
