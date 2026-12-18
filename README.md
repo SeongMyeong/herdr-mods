@@ -192,7 +192,7 @@ If a title is missing or duplicated in the same directory, connect manually.
 | **＋** beside a Space | Launch an AI or saved character there. |
 | Terminal name | Focus it or preview a child terminal without a pane. |
 | Subagent name | Inspect recent public messages and tool activity. |
-| **프로세스** (Processes) | See local processes started by the agent and their PIDs. |
+| **정보** (Profile), or the portrait on a card | Open the agent's profile: its level and model weapon, the shells it is running now with their PIDs and run time (stop one from there), and the shell commands it ran last with whether they succeeded. |
 
 <details>
 <summary><strong>Process controls and refresh intervals</strong></summary>

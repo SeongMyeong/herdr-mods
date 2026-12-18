@@ -5,9 +5,9 @@ import { groupSpaces, childRows } from "./model.js";
 import { profiles, usageKey, text, hint, button, line, column, open, close, focusRow, python } from "./controls.js";
 import { HistoryView } from "./history.js";
 import { Forms } from "./forms.js";
-import { ProcessView } from "./process-view.js";
-import { observe, sessionKey } from "./characters.js";
-import { badge, party, weaponTag } from "./party.js";
+import { ProfileView } from "./profile.js";
+import { book, character, collection, observe, sessionKey } from "./characters.js";
+import { badge, openProfile, party, weaponTag } from "./party.js";
 import { weaponOf } from "./weapons.js";
 
 const treeKey = "agent-browser.tree.v1";
@@ -62,7 +62,7 @@ export default class AgentBrowser extends View {
       this.history = new HistoryView(cx,groups);
       return;
     }
-    if (this.p.mode === "processes") this.processes = new ProcessView(this.p);
+    if (this.p.mode === "profile") this.profile = new ProfileView(this.p);
     else if (this.p.mode && this.p.mode !== "detail") {
       this.form = new Forms(this.p);
       return;
@@ -145,8 +145,8 @@ export default class AgentBrowser extends View {
   }
 
   poll(cx) {
-    if (this.processes) {
-      if (!this.processes.selected) this.processes.update(cx);
+    if (this.profile) {
+      if (!this.profile.selected) this.profile.update(cx);
       return;
     }
     if (checking() || window()?.visible === false) return;
@@ -199,7 +199,7 @@ export default class AgentBrowser extends View {
     cx.notify();
   }
 
-  terminalRows(row, depth, remote) {
+  terminalRows(row, depth, remote, space = {}) {
     const rows = [], key = rootKey(row), folded = this.folded.has(key);
     const t = theme(), padding = this.tree ? 11 + Math.min(depth,5) * treeIndent : 10;
     const body = line().pl(padding).pr(3).h(28).flex_none().rounded(4).hover(s => s.bg(t.hover));
@@ -216,10 +216,11 @@ export default class AgentBrowser extends View {
     if (weapon) body.child(weaponTag("weapon-" + key, weapon, 10.5));
     body.child(badge(status));
     if (working) body.child(text(working + "개 작업 중",10).text_color(t.muted).tooltip("작업 중인 내부 서브에이전트 수"));
-    if (row.isAgent && row.processProgram && !remote && !row.address.includes("/") && row.term.state === "live") {
-      body.child(button("processes-" + key, "프로세스", () => open("processes", {
-        address:row.address, program:row.processProgram, title:row.title,
-      }), "이 에이전트가 실행한 프로세스"));
+    if (row.isAgent) {
+      body.child(button("profile-" + key, "정보", () => {
+        const data = book();
+        openProfile({row, space, status, model}, character(row, data, collection(data)));
+      }, "프로필 · 실행 중인 셸 · 최근 명령"));
     }
     if (connectable) {
       const connect = () => open("bind", {address:row.address, token:row.term.labels?.["agent-browser.run"] || "",
@@ -251,7 +252,7 @@ export default class AgentBrowser extends View {
         if (!list.length) rows.push(hint("내부 서브에이전트 없음").pl(padding+17));
       }
     }
-    for (const kid of row.children) rows.push(...this.terminalRows(kid,depth+1,remote));
+    for (const kid of row.children) rows.push(...this.terminalRows(kid,depth+1,remote,space));
     return rows;
   }
 
@@ -287,7 +288,7 @@ export default class AgentBrowser extends View {
       list.child(entry.child(button("pin-"+key, pinned ? "★" : "☆", () => togglePin(space.id), pinned ? "즐겨찾기 해제" : "즐겨찾기에 고정"))
         .child(button("new-"+key,"＋",() => open("launch",{spaceId:space.id}), "이 Space에서 AI 실행")));
       if (!folded) {
-        for (const row of roots) list.children(this.terminalRows(row,0,Boolean(space.machine)));
+        for (const row of roots) list.children(this.terminalRows(row,0,Boolean(space.machine),space));
         if (!roots.length) list.child(hint("실행 중인 터미널 없음").pl(23).py(4));
       }
     }
@@ -297,7 +298,7 @@ export default class AgentBrowser extends View {
   render() {
     if (this.history) return this.history.render();
     if (this.form) return this.form.render();
-    if (this.processes) return this.processes.render();
+    if (this.profile) return this.profile.render();
     if (this.p.mode === "detail") return this.detail();
     const c = column().bg(theme().chrome).p(6);
     const top = v_flex().flex_1().min_h(0).gap(4);

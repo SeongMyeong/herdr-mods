@@ -10,6 +10,7 @@ import re
 import signal
 import subprocess
 import sys
+import time
 
 
 WINDOWS = sys.platform == 'win32'
@@ -40,10 +41,22 @@ class Process:
         # Windows quotes paths with spaces, so prefer the image name it reports.
         return executable_name(self.image or self.command.split(maxsplit=1)[0])
 
+    @property
+    def started_ms(self):
+        """Start time in epoch milliseconds, or None when the table's format is unknown."""
+        try:
+            if self.started.isdigit():
+                # Windows FILETIME: 100 ns ticks since 1601.
+                return int(int(self.started) / 10000 - 11644473600000)
+            return int(time.mktime(time.strptime(self.started, '%a %b %d %H:%M:%S %Y')) * 1000)
+        except (ValueError, OverflowError):
+            return None
+
     def describe(self, version):
         key = f'{self.pid}\0{self.uid}\0{self.started}\0{self.command}'.encode()
         identity = f'{version}:{hashlib.sha256(key).hexdigest()}'
-        return {'pid': self.pid, 'command': self.command, 'identity': identity}
+        return {'pid': self.pid, 'parent': self.parent, 'command': self.command, 'identity': identity,
+                'startedAt': self.started_ms}
 
 
 def parse_table(text):

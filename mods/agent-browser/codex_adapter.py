@@ -683,6 +683,14 @@ async def _connected(executable, read):
                 await _close(process)
 
 
+def rollout_lines(session, executable="codex"):
+    """The tail of the bound thread's own rollout, located through thread/read."""
+    async def read(request):
+        root = (await request("thread/read", {"threadId": session, "includeTurns": False})).get("thread")
+        return _rollout_tail(root) if isinstance(root, dict) and root.get("id") == session else None
+    return asyncio.run(_connected(executable, read)) or []
+
+
 def snapshot(session, detail=None, executable="codex", usage=False):
     if not isinstance(session, str) or not session.strip():
         raise ValueError("Codex 세션 ID가 필요합니다.")

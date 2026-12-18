@@ -175,38 +175,61 @@ test("the sidebar keeps Space and agent icons distinct when their child rows are
   assert.ok(!elements(screen.render()).some(el => el.identifier === "t:parent"));
 });
 
-test("the process dialog queries only the selected local agent and confirms a specific PID", async t => {
+test("the profile window shows the agent's character, weapon, running shells and recent commands", async t => {
   state.shared = {}; state.calls = [];
   state.spaces = [{id:"local", name:"Project"}, {id:"ssh/remote", name:"Remote", machine:"ssh"}];
   state.agents = [{address:"t3", space:"local", app:"codex"}, {address:"ssh/t4", space:"ssh/remote", app:"codex"}];
-  state.terminals = [{address:"t3", state:"live"}, {address:"ssh/t4", state:"live"},
-    {address:"t5", state:"live", labels:{"herdr.space":"local"}, program:{shell:true}}];
-  let jobsForAgent = [{pid:70, command:"node vite", identity:"vite-instance"}];
+  state.terminals = [{address:"t3", state:"live", labels:{"agent-browser.session":JSON.stringify(["codex","","thread-3"])}},
+    {address:"ssh/t4", state:"live"}, {address:"t5", state:"live", labels:{"herdr.space":"local"}, program:{shell:true}}];
+  state.data = {nodes:[], detail:[], model:{id:"gpt-6.3-astra", effort:"high"}};
+  let shells = [
+    {pid:70, parent:60, command:"node vite", shown:"npm run dev", label:"npm run dev", kind:"node", identity:"vite-instance",
+      internal:false, startedAt:Date.now() - 12 * 60000},
+    {pid:71, parent:60, command:"caffeinate -i", shown:"caffeinate -i", label:"caffeinate", kind:"shell", identity:"c", internal:true}];
+  const requests = [];
   state.exec = (_cmd, args) => {
-    if (args[1] === "process-list") {
-      assert.deepEqual(args.slice(2), ["t3", "codex"]);
-      return {code:0, stdout:JSON.stringify({machine:"local-mac", processes:jobsForAgent})};
+    requests.push(args.slice(1));
+    if (args[1] === "agent-profile") {
+      return {code:0, stdout:JSON.stringify({machine:"local-mac", processes:shells, errors:{}, commands:[
+        {label:"pytest tests", kind:"python", command:"pytest tests -q", description:"", status:"error", at:new Date().toISOString()},
+        {label:"git status", kind:"git", command:"git status", description:"Check the tree", status:"ok", at:new Date().toISOString()}]})};
     }
-    assert.deepEqual(args.slice(1), ["process-stop", "t3", "codex", "70", "vite-instance", "kill"]);
-    jobsForAgent = [];
-    return {code:0, stdout:""};
+    if (args[1] === "process-stop") {
+      assert.deepEqual(args.slice(2), ["t3", "codex", "70", "vite-instance", "kill"]);
+      shells = shells.filter(s => s.pid !== 70);
+      return {code:0, stdout:""};
+    }
+    return {code:0, stdout:JSON.stringify(state.data)};
   };
   t.after(() => { delete state.exec; });
   const screen = treeView();
+  screen.poll(cx); await Promise.all(jobs.splice(0));
   const ids = elements(screen.render()).map(el => el.identifier);
-  assert.ok(ids.includes("processes-t:t3"));
-  assert.ok(!ids.includes("processes-t:ssh/t4"));
-  assert.ok(!ids.includes("processes-t:t5"));
-  assert.equal(state.calls.length, 0);
-  click(screen,"processes-t:t3");
-  const dialog = view(state.calls.at(-1)[1].props);
+  assert.ok(ids.includes("profile-t:t3") && ids.includes("profile-t:ssh/t4"));
+  assert.ok(!ids.includes("profile-t:t5"), "a plain shell is not an agent");
+  click(screen,"profile-t:t3");
+  const opened = state.calls.at(-1)[1];
+  assert.deepEqual([opened.props.mode, opened.props.address, opened.props.program, opened.props.adapter, opened.props.session, opened.props.local],
+    ["profile", "t3", "codex", "codex", "thread-3", true]);
+  assert.equal(opened.height, 600);
+  const dialog = view(opened.props);
   dialog.poll(cx); await Promise.all(jobs.splice(0));
-  assert.ok(texts(dialog.render()).includes("node vite"));
+  assert.deepEqual(requests.find(r => r[0] === "agent-profile"), ["agent-profile", "t3", "codex", "codex", "thread-3", "codex"]);
+  const shown = () => texts(dialog.render()).join(" | ");
+  assert.ok(shown().includes("별빛 성검 +3") && shown().includes("npm run dev") && shown().includes("12분째"), shown());
+  assert.ok(shown().includes("실행 중인 셸 1") && !shown().includes("caffeinate"), "the CLI's own helpers stay folded");
+  assert.ok(shown().includes("Check the tree") && shown().includes("pytest tests"));
+  click(dialog,"toggle-internal");
+  assert.ok(shown().includes("caffeinate"));
+  click(dialog,"item-70");
   click(dialog,"force-70");
-  assert.ok(texts(dialog.render()).some(label => label.includes("PID 70")));
-  assert.ok(!state.calls.some(([,args]) => args?.[1] === "process-stop"));
+  assert.ok(shown().includes("PID 70"));
+  assert.ok(!requests.some(r => r[0] === "process-stop"));
   click(dialog,"confirm-process-stop"); await Promise.all(jobs.splice(0));
-  assert.ok(!texts(dialog.render()).includes("node vite"));
+  assert.ok(!shown().includes("npm run dev"));
+  // A remote agent opens without the local process list.
+  click(screen,"profile-t:ssh/t4");
+  assert.equal(state.calls.at(-1)[1].props.local, false);
 });
 
 const part = (screen,id) => elements(screen.render()).find(el => el.identifier === id);
@@ -503,7 +526,7 @@ test("stale agent links cannot jump to a recycled terminal, pane-less agents pre
 test("a saved portrait belongs to one agent and follows it on the next launch", async t => {
   partyFixture();
   const screen = view();
-  const portrait = id => elements(part(screen,"card-" + id)).find(el => el.imagePath).imagePath;
+  const portrait = id => elements(part(screen,"profile-" + id)).find(el => el.imagePath).imagePath;
   const other = portrait("t2");
   click(screen,"customize-t1");
   const editor = view(state.calls.at(-1)[1].props);
@@ -819,6 +842,10 @@ test("the card, the Space tree and the preview show the weapon of the model in u
   const tree = treeView();
   tree.poll(cx); await flush();
   assert.ok(texts(part(tree,"weapon-t:t1")).includes("Opus 5.5 +4"), "the Space tree row names the model too");
+  // The portrait opens the profile window with the model it wields.
+  click(screen,"profile-t1");
+  const opened = state.calls.at(-1)[1].props;
+  assert.deepEqual([opened.mode, opened.model, opened.hero.name], ["profile", {id:"claude-opus-5-5",effort:"xhigh"}, "Codex"]);
   delete state.shared["agent-browser.tree.v1"];
   // A session that has not answered yet shows no weapon rather than a guess.
   state.data = {nodes:[],detail:[]};

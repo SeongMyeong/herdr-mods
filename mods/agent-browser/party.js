@@ -38,6 +38,20 @@ export function badge(status) {
   return text(statuses[s],11).flex_none().text_color(theme()[s === "error" ? "blocked" : s] || theme().dim);
 }
 
+// What the profile window needs, copied when it opens: the window reads the rest itself.
+export function openProfile(item, hero) {
+  const {row, space, status} = item;
+  const p = row.profile;
+  open("profile", {
+    address:row.address, program:row.processProgram || "", adapter:p?.adapter || "", session:row.session || "",
+    executable:p?.adapter === "codex" ? p.argv[0] : p?.executable || "", title:row.title,
+    spaceName:space.name || space.folder || space.id, status:statuses[status] || statuses.unknown, model:item.model || null,
+    local:!space.machine && !row.address.includes("/") && row.term.state === "live",
+    hero:{name:hero.name, avatar:hero.avatar, level:hero.level, xp:hero.xp, remaining:hero.remaining,
+      total:hero.total, days:hero.days, progress:hero.progress},
+  });
+}
+
 function card(item, hero, jump) {
   const {row, space, status, working} = item;
   const t = theme(), spaceName = space.name || space.folder || space.id;
@@ -50,7 +64,9 @@ function card(item, hero, jump) {
     .on_click(() => jump(item));
   const marker = div().w(3).h(active ? 28 : 12).flex_none().rounded(2).bg(tone);
   if (active) marker.loop("opacity",{from:0.45,to:1,period:1400});
-  target.child(marker).child(portrait(hero.avatar,38));
+  const face = div().id("profile-" + row.address).flex_none().rounded(10).cursor_pointer().hover(s => s.opacity(0.8))
+    .tooltip("프로필 · 인벤토리").on_click(() => openProfile(item, hero)).child(portrait(hero.avatar,38));
+  body.child(marker).child(face);
   const info = v_flex().gap(2).flex_1().min_w(0);
   const label = line().child(text(spaceName,12.5).font_semibold().flex_1().min_w(0).truncate());
   if (working) label.child(text("서브 " + working,10.5).text_color(t.working));
