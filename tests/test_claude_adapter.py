@@ -305,3 +305,22 @@ class ClaudeAdapterTests(unittest.TestCase):
         self.assertEqual(result.get('totalTokens'), 127)
         self.assertEqual(self.adapter.snapshot('s').get('totalTokens'),127)
         self.assertNotIn('totalTokens',self.adapter.snapshot('s','sub'))
+
+
+class ClaudeModelTests(unittest.TestCase):
+    def test_model_and_effort_come_from_the_latest_main_reply(self):
+        import claude_adapter
+        with tempfile.TemporaryDirectory() as temp:
+            path = Path(temp) / 'session.jsonl'
+            lines = [
+                {'type': 'assistant', 'effort': 'high', 'message': {'model': 'claude-sonnet-5-5'}},
+                {'type': 'assistant', 'effort': 'medium', 'message': {'model': 'claude-opus-5-5'}},
+                {'type': 'assistant', 'isSidechain': True, 'message': {'model': 'claude-haiku-5-5'}},
+                {'type': 'assistant', 'message': {'model': '<synthetic>'}},
+                {'type': 'user', 'message': {'content': '"assistant" "model"'}},
+            ]
+            path.write_text(''.join(json.dumps(line) + '\n' for line in lines) + '{broken', encoding='utf-8')
+            self.assertEqual(claude_adapter._root_model(path), {'id': 'claude-opus-5-5', 'effort': 'medium'})
+            path.write_text(json.dumps(lines[4]) + '\n', encoding='utf-8')
+            self.assertIsNone(claude_adapter._root_model(path))
+            self.assertIsNone(claude_adapter._root_model(Path(temp) / 'missing.jsonl'))

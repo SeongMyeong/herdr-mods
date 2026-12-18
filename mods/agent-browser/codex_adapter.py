@@ -364,8 +364,8 @@ async def _descendants(request, session):
     return verified
 
 
-def _local_tokens(root):
-    """Optional fallback for the exact rollout named by thread/read. Never search for files."""
+def _rollout_tail(root):
+    """The last megabyte of the exact rollout named by thread/read. Never search for files."""
     if not isinstance(root.get("path"), str) or root.get("forkedFromId"):
         return None
     try:
@@ -382,21 +382,44 @@ def _local_tokens(root):
                 return None
             size = stream.seek(0, os.SEEK_END)
             stream.seek(max(0, size - 1024 * 1024))
-            lines = stream.read(1024 * 1024).splitlines()
-        for line in reversed(lines):
-            if b'"token_count"' not in line:
-                continue
-            try:
-                event = json.loads(line)
-                payload = event["payload"]
-                if event["type"] == "event_msg" and payload["type"] == "token_count":
-                    value = payload["info"]["total_token_usage"]["total_tokens"]
-                    if type(value) is int and value >= 0:
-                        return value
-            except (ValueError, TypeError, KeyError, RecursionError):
-                continue
+            return stream.read(1024 * 1024).splitlines()
     except (ValueError, OSError, RuntimeError):
-        pass
+        return None
+
+
+def _local_tokens(root, lines=None):
+    """Optional fallback for the exact rollout named by thread/read."""
+    for line in reversed(lines if lines is not None else _rollout_tail(root) or []):
+        if b'"token_count"' not in line:
+            continue
+        try:
+            event = json.loads(line)
+            payload = event["payload"]
+            if event["type"] == "event_msg" and payload["type"] == "token_count":
+                value = payload["info"]["total_token_usage"]["total_tokens"]
+                if type(value) is int and value >= 0:
+                    return value
+        except (ValueError, TypeError, KeyError, RecursionError):
+            continue
+    return None
+
+
+def _local_model(lines):
+    """The model and reasoning effort of the thread's latest turn."""
+    for line in reversed(lines or []):
+        if b'"turn_context"' not in line:
+            continue
+        try:
+            event = json.loads(line)
+            payload = event["payload"]
+            if event["type"] == "turn_context" and isinstance(payload.get("model"), str) and payload["model"]:
+                effort = payload.get("effort")
+                model = {"id": payload["model"][:80]}
+                if isinstance(effort, str) and effort:
+                    model["effort"] = effort[:20]
+                return model
+        except (ValueError, TypeError, KeyError, AttributeError, RecursionError):
+            continue
     return None
 
 
@@ -547,6 +570,10 @@ async def collect(request, session, detail, usage=False):
             node["activity"] = activity
     if not snapshot.get("preview"):
         snapshot.pop("preview", None)
+    tail = _rollout_tail(root) if valid_root and not detail else None
+    model = _local_model(tail)
+    if model:
+        snapshot["model"] = model
     if usage and not detail and valid_root:
         if type(root.get("createdAt")) is int:
             snapshot["startedAt"] = root["createdAt"] * 1000
@@ -560,7 +587,7 @@ async def collect(request, session, detail, usage=False):
                     for g in groups):
                 snapshot["totalTokens"] = sum(g["totalTokens"] for g in groups)
         if usage == "local" and "totalTokens" not in snapshot:
-            total = _local_tokens(root)
+            total = _local_tokens(root, tail)
             if total is not None:
                 snapshot["totalTokens"] = total
     return snapshot
