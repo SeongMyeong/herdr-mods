@@ -1,0 +1,173 @@
+// The agent's profile window: its character, the model it wields, the shells it
+// is running now (its inventory) and the commands it ran last.
+import { div, svg } from "gpui-kit";
+import { v_flex } from "gpui-base";
+import { appHome, checking, exec, theme, window } from "herdr";
+import { button, close, column, hint, line, python, text } from "./controls.js";
+import { portrait } from "./characters.js";
+import { weaponOf } from "./weapons.js";
+
+// One mark per family of command, so a long list scans at a glance.
+export const KIND_ICONS = {node:"🟢", python:"🐍", java:"☕", container:"🐳", git:"🌿", build:"🔨",
+  search:"🔎", script:"📜", shell:"💻"};
+const STATUS = {ok:["✓","완료"], error:["✗","실패"], running:["⏳","실행 중"], background:["↻","백그라운드"]};
+const REFRESH_MS = 8000;
+
+export function ago(ms, now = Date.now()) {
+  if (!Number.isFinite(ms)) return "";
+  const minutes = Math.max(0, Math.round((now - ms) / 60000));
+  if (minutes < 1) return "방금";
+  if (minutes < 60) return minutes + "분";
+  const hours = Math.floor(minutes / 60);
+  return hours < 48 ? hours + "시간" : Math.floor(hours / 24) + "일";
+}
+
+export class ProfileView {
+  constructor(props) {
+    this.props = props;
+    this.data = null;
+    this.selected = null;     // a process waiting for the stop confirmation
+    this.opened = null;       // the pid whose full command is shown
+    this.showInternal = false;
+    this.busy = false;
+    this.error = "";
+    this.at = 0;
+  }
+
+  bridge(args) {
+    return exec(python(), [appHome() + "/mods/agent-browser/bridge.py", ...args], {timeout:15000});
+  }
+
+  update(cx, target = null) {
+    if (this.busy || checking() || window()?.visible === false) return false;
+    if (!target && this.data && Date.now() - this.at < REFRESH_MS) return false;
+    const {address, program, adapter, session, executable} = this.props;
+    this.busy = true;
+    this.error = "";
+    cx.spawn(async cx => {
+      try {
+        if (target) {
+          const stop = await this.bridge(["process-stop", address, program, String(target.pid), target.identity, target.mode]);
+          if (stop.code !== 0) throw new Error(stop.stderr || "프로세스 종료 실패");
+        }
+        const result = await this.bridge(["agent-profile", address || "", program || "", adapter || "", session || "", executable || ""]);
+        if (result.code !== 0) throw new Error(result.stderr || "에이전트 정보를 읽지 못했습니다.");
+        this.data = JSON.parse(result.stdout);
+        this.at = Date.now();
+      } catch (error) {
+        this.error = String(error.message || error).trim().slice(0,350);
+      } finally {
+        this.busy = false;
+        cx.notify();
+      }
+    });
+    return true;
+  }
+
+  header(t) {
+    const {hero, title, spaceName, status} = this.props;
+    const info = v_flex().flex_1().min_w(0).gap(3)
+      .child(line().child(text(hero?.name || title || "Agent",16).font_semibold().truncate().flex_1())
+        .child(text("Lv." + (hero?.level ?? 1),13).flex_none().text_color(t.accent)))
+      .child(hint([spaceName, status, this.props.address].filter(Boolean).join("  ·  ")).truncate());
+    const bar = div().w_full().h(4).rounded(2).bg(t.input);
+    if (hero?.progress) bar.child(div().w((hero.progress * 100).toFixed(2) + "%").h(4).rounded(2).bg(t.accent));
+    info.child(bar).child(hint(hero?.total == null ? "토큰 미확인" :
+      `${hero.total.toLocaleString()} 토큰  ·  ${hero.xp} XP  ·  다음 레벨까지 ${hero.remaining} XP  ·  ${hero.days}일째`));
+    return line().gap(12).child(portrait(hero?.avatar || "bot", 56)).child(info);
+  }
+
+  equipment(t) {
+    const weapon = weaponOf(this.props.model);
+    const slot = line().gap(10).rounded(8).p(8).bg(t.input);
+    if (!weapon) return slot.child(text("🗡",18).text_color(t.dim)).child(hint("장비 없음 · 첫 응답 뒤에 모델이 표시됩니다"));
+    return slot.border_1().border_color(weapon.color)
+      .child(svg(weapon.path).w(26).h(26).flex_none().text_color(weapon.color))
+      .child(v_flex().flex_1().min_w(0).gap(2)
+        .child(line().gap(6).child(text(weapon.title,13).font_semibold().text_color(weapon.color))
+          .child(hint(weapon.label).text_color(weapon.color)))
+        .child(hint(weapon.name + (weapon.effort ? "  ·  추론 " + weapon.effort : "") + "  ·  " + weapon.model).truncate()));
+  }
+
+  item(entry, t) {
+    const {pid} = entry;
+    const opened = this.opened === pid;
+    const row = v_flex().id("item-" + pid).rounded(6).px(8).py(5).gap(3).flex_none().bg(opened ? t.selected : t.chrome)
+      .hover(s => s.bg(t.hover)).cursor_pointer()
+      .on_click((_e,cx) => { this.opened = opened ? null : pid; cx.notify(); });
+    row.child(line().gap(8)
+      .child(text(KIND_ICONS[entry.kind] || KIND_ICONS.shell,14).flex_none())
+      .child(text(entry.label || entry.shown,12.5).font_semibold().truncate().flex_1().min_w(0).tooltip(entry.shown))
+      .child(hint((entry.startedAt ? ago(entry.startedAt) + "째  ·  " : "") + "PID " + pid).flex_none()));
+    if (opened) {
+      row.child(hint(entry.shown).text_color(t.foreground));
+      if (!this.busy && !this.error) {
+        row.child(line().child(div().flex_1())
+          .child(button(`stop-${pid}`, "종료", (_e,cx) => { this.selected = {...entry, mode:"term"}; cx.notify(); }))
+          .child(button(`force-${pid}`, "강제 종료", (_e,cx) => { this.selected = {...entry, mode:"kill"}; cx.notify(); })
+            .text_color(t.blocked)));
+      }
+    }
+    return row;
+  }
+
+  inventory(t) {
+    const section = v_flex().gap(5);
+    const all = this.data?.processes ?? [];
+    const own = all.filter(p => !p.internal && !p.nested);
+    const internal = all.filter(p => p.internal);
+    section.child(line().child(text("인벤토리",13).font_semibold()).child(hint("실행 중인 셸 " + own.length).flex_1())
+      .child(internal.length ? button("toggle-internal", (this.showInternal ? "내부 숨기기 " : "내부 보기 ") + internal.length,
+        (_e,cx) => { this.showInternal = !this.showInternal; cx.notify(); }, "에이전트 CLI가 스스로 띄운 보조 프로세스") : div()));
+    if (this.data?.errors?.processes) section.child(hint(this.data.errors.processes).text_color(t.blocked));
+    else if (!this.props.local) section.child(hint("원격 또는 종료된 터미널이라 실행 중인 셸을 볼 수 없습니다."));
+    else if (!own.length && !(this.showInternal && internal.length)) section.child(hint("지금 실행 중인 셸이 없습니다."));
+    for (const entry of [...own, ...(this.showInternal ? internal : [])]) section.child(this.item(entry, t));
+    return section;
+  }
+
+  commands(t) {
+    const section = v_flex().gap(4);
+    const list = this.data?.commands ?? [];
+    section.child(line().child(text("최근 사용한 명령",13).font_semibold()).child(hint(list.length ? list.length + "개" : "")));
+    if (this.data?.errors?.commands) return section.child(hint(this.data.errors.commands).text_color(t.blocked));
+    if (!this.props.session) return section.child(hint("세션이 연결되면 이 에이전트가 실행한 명령이 표시됩니다."));
+    if (!list.length) return section.child(hint("아직 실행한 셸 명령이 없습니다."));
+    list.forEach((entry, i) => {
+      const [mark, label] = STATUS[entry.status] || STATUS.ok;
+      const tone = entry.status === "error" ? t.blocked : entry.status === "ok" ? t.dim : t.working;
+      section.child(line().id("command-" + i).gap(8).h(24).flex_none().tooltip(entry.command)
+        .child(text(mark,12).w(14).flex_none().text_color(tone).tooltip(label))
+        .child(text(KIND_ICONS[entry.kind] || KIND_ICONS.shell,12).flex_none())
+        .child(text(entry.description || entry.label,12).truncate().flex_1().min_w(0))
+        .child(hint(entry.description ? entry.label : "").max_w(180).truncate().flex_none())
+        .child(hint(ago(Date.parse(entry.at))).w(40).flex_none()));
+    });
+    return section;
+  }
+
+  render() {
+    const t = theme();
+    const view = column().p(16).gap(12).bg(t.popover);
+    view.child(line().child(div().flex_1()).child(button("close-profile", "닫기", close)));
+    view.child(this.header(t)).child(this.equipment(t));
+    if (this.error) view.child(hint(this.error).text_color(t.blocked));
+    if (this.selected) {
+      const {pid, shown, mode} = this.selected;
+      const action = mode === "kill" ? "강제 종료" : "종료";
+      return view.child(text(`PID ${pid}을(를) ${action}할까요?`)).child(hint(shown).truncate().tooltip(shown))
+        .child(line().child(button("cancel-process-stop", "취소", (_e,cx) => { this.selected = null; cx.notify(); }))
+          .child(button("confirm-process-stop", action, (_e,cx) => {
+            const target = this.selected;
+            if (!target || !this.update(cx, target)) return;
+            this.selected = null;
+            this.opened = null;
+            cx.notify();
+          }).text_color(t.blocked)));
+    }
+    if (!this.data) return view.child(hint(this.error ? "" : "정보 조회 중…"));
+    const body = v_flex().id("profile-body").flex_1().min_h(0).gap(14).overflow_y_scrollbar()
+      .child(this.inventory(t)).child(this.commands(t));
+    return view.child(body);
+  }
+}

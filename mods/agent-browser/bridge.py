@@ -317,6 +317,9 @@ def main(args):
         print(compact(sync_codex(args[1:], codex_adapter.live_sessions(args[0]))))
     elif action == 'sync-claude':
         print(compact(sync_claude(args)))
+    elif action == 'agent-profile':
+        import inventory
+        print(compact(inventory.collect(*args[:5])))
     elif action == 'process-list':
         print(compact(process_action(*args)))
     elif action == 'process-stop':
