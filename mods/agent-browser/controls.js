@@ -22,8 +22,20 @@ export function open(mode, data = {}) {
 }
 export const close = () => closeOverlay(props().overlay);
 
+// appHome() stays on the host, so a drive letter or UNC prefix means Windows.
+// There the python.org and Store installs provide `python`, not `python3`.
+const drive = /^(?:[A-Za-z]:[\\/]|\\\\)/;
+export const absolute = path => typeof path === "string" && (path.startsWith("/") || drive.test(path));
+export const python = () => drive.test(appHome()) ? "python" : "python3";
+export const basename = path =>
+  (drive.test(path) ? path.split(/[\\/]/) : path.split("/")).filter(Boolean).pop() || "/";
+// Windows folders compare without case or separator style.
+export const folderKey = path => !path ? "" : drive.test(path)
+  ? path.replace(/\\/g,"/").replace(/\/+$/,"").toLowerCase()
+  : path.replace(/\/+$/,"") || "/";
+
 export function launchArgs(profile, hero, argv = profile.argv) {
-  const args = ["python3", appHome() + "/mods/agent-browser/bridge.py",
+  const args = [python(), appHome() + "/mods/agent-browser/bridge.py",
     "launch", profile.id, profile.adapter, JSON.stringify(argv)];
   if (hero?.id) args.push(hero.id);
   return args;

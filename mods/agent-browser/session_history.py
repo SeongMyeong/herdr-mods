@@ -12,7 +12,7 @@ SESSION_ID = re.compile(r'[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}', re.I)
 def entry(ident, cwd, updated, prompt, branch, title=None, active=False):
     if not isinstance(ident, str) or not SESSION_ID.fullmatch(ident):
         return None
-    if not isinstance(cwd, str) or not cwd.startswith('/') or any(ord(ch) < 32 for ch in cwd):
+    if not isinstance(cwd, str) or not os.path.isabs(cwd) or any(ord(ch) < 32 for ch in cwd):
         return None
     if not isinstance(updated, (int, float)):
         return None

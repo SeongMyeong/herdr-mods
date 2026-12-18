@@ -1,5 +1,5 @@
 import { appHome, checking, exec, theme, window } from "herdr";
-import { button, close, column, hint, line, text } from "./controls.js";
+import { button, close, column, hint, line, python, text } from "./controls.js";
 
 export class ProcessView {
   constructor(props) {
@@ -12,7 +12,7 @@ export class ProcessView {
 
   request(action, args = []) {
     const {address, program} = this.props;
-    return exec("python3", [appHome() + "/mods/agent-browser/bridge.py", action, address, program, ...args], {timeout:10000});
+    return exec(python(), [appHome() + "/mods/agent-browser/bridge.py", action, address, program, ...args], {timeout:10000});
   }
 
   update(cx, target = null) {

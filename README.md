@@ -1,284 +1,270 @@
-# Herdr Custom
+# Herdr Mods
 
-**한 번 다운로드하고 원하는 기능만 골라 설치하세요.** 나중에 같은 설치기를 다시 실행해 다른 기능을 추가할 수 있습니다.
+**English** · [한국어](README.ko.md) · [日本語](README.ja.md) · [简体中文](README.zh-CN.md)
 
-[📦 소스 ZIP 다운로드](https://github.com/SeongMyeong/herdr_customize_for_me/archive/refs/heads/main.zip) · [설치 방법](#install) · [Agent Browser](#browser) · [File Path](#file-location) · [업데이트](#update)
+**Monitor Codex CLI and Claude Code sessions across Herdr Spaces.** See which AI coding agents need a reply, then click a character to jump to its terminal. [Track token usage](#xp) per character, [resume a session](#history) by Git branch, or [locate a generated file](#file-location) from its preview.
 
-| 입력 | 설치할 기능 | 달라지는 부분 |
+[Download ZIP](https://github.com/SeongMyeong/herdr-mods/archive/refs/heads/main.zip) · [Quick start](#install) · [Agent Browser](#browser) · [File Path](#file-location) · [Troubleshooting](#troubleshooting)
+
+![Herdr agent sidebar with two running agents, a request for input, task previews and searchable Codex session history](docs/images/herdr-preview-history.png)
+
+*Luna is checking the checkout flow. Miru needs a color choice. Click Miru to answer in `design-kit`, or resume Nova’s release notes from history. This example combines two hover cards and the history window.*
+
+Install either of these community mods for [Herdr](https://github.com/herdrdev/herdr-app), use both in one layout, or [add the other later](#update).
+
+| Menu | Feature | What it does |
 |:---:|---|---|
-| **1** | [Agent Browser](#browser) | 왼쪽에 실행 중인 에이전트와 캐릭터, 토큰 사용량, 세션 기록을 표시합니다. |
-| **2** | [File Path](#file-location) | 열린 파일의 경로를 확인하고 Files나 Finder에서 찾을 수 있습니다. |
-| **0** | **전체 설치** | 현재 배포본에 들어 있는 모든 기능을 설치합니다. |
+| **1** | [Agent Browser](#browser) | Monitor agents and subagents, track token usage, customize avatars, and search session history. |
+| **2** | [File Path](#file-location) | Find a generated file in Herdr Files, copy its absolute path, or reveal it in Finder or File Explorer. |
+| **0** | Install all | Install every feature included in this version. |
 
 <a id="install"></a>
-## 🚀 선택 설치
+## Quick start on macOS, Linux and Windows
 
-**macOS 또는 Linux**에서 Herdr 데스크톱과 Python 3.9 이상이 필요합니다. Agent Browser를 사용하려면 `hc`도 준비하세요.
+You need Herdr Desktop and Python 3.9 or later. Agent Browser also needs the `hc` CLI. Launch Herdr once to create its default layout and leave it running.
 
-1. Herdr를 한 번 실행해 기본 레이아웃을 만듭니다.
-2. 위의 ZIP을 내려받아 압축을 풉니다.
-3. **macOS**에서는 **Herdr에 적용.command**를 더블클릭합니다. **터미널**에서는 Herdr를 열어 둔 상태로 압축을 푼 폴더에서 `python3 install.py --menu --activate`를 실행합니다.
-4. 설치할 번호를 입력하고 Enter를 누릅니다. 설치기가 선택한 모드를 검사한 뒤 레이아웃을 전환합니다.
-
-```text
-Herdr Custom · 선택 설치
-
-  1  Agent Browser (agent-browser)
-     에이전트 사이드바 · 캐릭터 · 토큰 집계
-  2  File Path (file-path)
-     파일 위치 · 경로 복사 · Files 및 Finder 연동
-  0  전체 설치     Q  취소
-```
-
-**여러 기능**은 `1,2`처럼 쉼표로 구분하세요. `0`, `전체`, `all`은 모두 전체 설치입니다. 기능이 더 추가되면 `1,2`로는 두 기능만, `0`으로는 새 기능까지 설치합니다.
-
-> [!TIP]
-> 기존 사이드바를 그대로 두고 파일 위치만 확인하고 싶다면 첫 설치에서 **2**를 선택하세요. File Path만 설치할 때는 Codex 설정을 읽거나 변경하지 않습니다.
-
-> [!IMPORTANT]
-> **Agent Browser**를 선택하면 기본적으로 Codex의 `hooks.json`에 `SessionStart` 훅을 추가합니다. Codex에서 `/hooks`로 명령을 검토하고 신뢰하세요. 이미 열려 있는 대화는 [모든 로컬 Space에서 자동으로 찾습니다](#sessions). 훅을 추가하지 않으려면 실행 명령에 `--no-codex-hook`을 붙이세요.
-
-<a id="update"></a>
-### 기능 추가와 업데이트
-
-새 배포본에서 설치기를 다시 실행하면 기존 기능 옆에 **[설치됨]**이 표시됩니다. 선택한 기능만 설치하거나 업데이트하며, 선택하지 않은 기능은 유지합니다. 예를 들어 **1 → 다음 설치에서 2**를 선택하면 두 기능이 같은 레이아웃에서 동작합니다. 새 배포본의 **모든 기능을 추가하고 업데이트**하려면 **0**을 선택하세요.
-
-<details>
-<summary><strong>터미널에서 메뉴 없이 설치하거나 설정 확인하기</strong></summary>
+1. [Download the source ZIP](https://github.com/SeongMyeong/herdr-mods/archive/refs/heads/main.zip) and extract it.
+2. On macOS, double-click **Herdr에 적용.command**. On Windows, double-click **install-windows.cmd**. On any platform, you can open a terminal in the extracted folder and run the command below.
+3. Enter `1`, `2`, or `0` and press Enter. The installer checks the selected mods and switches to your custom layout.
 
 ```sh
-# 설치 가능한 기능과 현재 설치 상태 확인
+python3 install.py --menu --activate   # macOS · Linux
+py install.py --menu --activate        # Windows
+```
+
+<details>
+<summary><strong>Windows requirements and differences</strong></summary>
+
+- Install Python from [python.org](https://www.python.org/downloads/) with **Add python.exe to PATH** checked. Agent Browser runs `python` in the background, so the `py` launcher alone is not enough.
+- The installer finds Herdr in `%LOCALAPPDATA%\Programs\herdr-app` and starts it if no window is open. In PowerShell, set another profile with `$env:HERDR_APP_HOME`.
+- Claude Code session hooks run in Git Bash, which Claude Code for Windows already uses.
+- In the process window, **종료** and **강제 종료** both end the process immediately. Detached jobs are not listed.
+- Session details are not available for terminals that Herdr runs inside WSL.
+- Windows support is new. If something behaves differently on your setup, please [open an issue](https://github.com/SeongMyeong/herdr-mods/issues).
+
+</details>
+
+The installer and most custom controls are in Korean. This guide keeps the actual button labels beside their translations. Enter `1,2` for just those two features, `0` or `all` for everything, or `q` to cancel.
+
+> [!IMPORTANT]
+> Selecting **Agent Browser** adds a `SessionStart` hook to Codex’s `hooks.json` by default. Review and trust the command in Codex with `/hooks` before starting a new session. To skip hook setup, append `--no-codex-hook`. [Automatic discovery](#sessions) can also link sessions that are already open. **File Path** alone leaves Codex configuration and the original sidebar untouched.
+
+<a id="update"></a>
+### Add features or update an installation
+
+Run the new installer in the same Herdr profile. `[설치됨]` means installed. Only the features you select get installed or updated. For example, choosing `1` today and `2` later keeps both in one layout. Choose `0` to include everything in the new version.
+
+<details>
+<summary><strong>Command-line options, profiles and the original layout</strong></summary>
+
+```sh
+# List available features and see which ones are installed
 python3 install.py --list
 
-# 아래 명령 중 하나를 선택
+# Choose one of these commands
 python3 install.py --features 1 --activate
 python3 install.py --features 2 --activate
 python3 install.py --features all --activate
 ```
 
-- 번호 대신 `--features agent-browser`, `--features file-path` 또는 `--features agent-browser,file-path`도 사용할 수 있습니다.
-- `--activate`를 빼면 파일만 설치하고 마지막에 레이아웃 전환 명령을 표시합니다. 자동화에서는 `--features`로 선택을 명시하세요. 메뉴를 사용할 수 없는 환경에서 선택 옵션을 생략하면 기존 설치 기능을 업데이트하며, 첫 설치는 Agent Browser만 설치합니다.
-- 현재 레이아웃이 호환되지 않으면 `--layout main`을 추가해 기본 레이아웃에서 시작하세요. Agent Browser는 같은 영역의 Spaces와 Agents 블록이 필요합니다. File Path는 호환되는 터미널 헤더나 Files 패널이 필요합니다.
-- 처음에 Agent Browser를 포함하면 `agent-browser`, File Path만 선택하면 `herdr-custom`이라는 개인 레이아웃이 만들어집니다. 이후 기능을 추가해도 이 이름은 유지됩니다. 원래 화면으로 돌아가려면 Herdr 레이아웃 선택기에서 이전 레이아웃을 고르세요.
-- 설치 위치는 `HERDR_APP_HOME`, `$XDG_CONFIG_HOME/herdr-app`, `~/.config/herdr-app` 순으로 결정합니다. 다른 프로필은 `--app-home`과 `--codex-home`으로 지정하세요. 기존 버전의 설치 기록과 캐릭터, 즐겨찾기는 같은 프로필에서 이어집니다.
+- Feature IDs also work. Use `--features agent-browser`, `--features file-path` or `--features agent-browser,file-path`.
+- Omit `--activate` to install files and print the layout switch command. For automation, specify `--features` explicitly. With no selection and no interactive terminal, the installer updates installed features or installs Agent Browser on a fresh profile.
+- If the current layout is incompatible, add `--layout main`. Agent Browser needs sibling Spaces and Agents blocks. File Path needs a compatible pane header or Files panel.
+- A first install that includes Agent Browser creates the `agent-browser` layout. Starting with File Path alone creates `herdr-custom`. Later additions keep that name. Choose your previous layout in Herdr to switch back.
+- The installer uses `HERDR_APP_HOME`, then `$XDG_CONFIG_HOME/herdr-app`, then `~/.config/herdr-app`. Override profiles with `--app-home` and `--codex-home`. Reuse your Herdr profile to keep characters and favorites.
 
-[Herdr 레이아웃 및 모드 문서](https://github.com/herdrdev/herdr-app/blob/master/docs/mods.md#layouts-and-mods)
+[Herdr layout and mod guide](https://github.com/herdrdev/herdr-app/blob/master/docs/mods.md)
+
+</details>
+
+<a id="browser"></a>
+## Agent Browser · AI agent monitor for Herdr
+
+<p align="center">
+  <img src="docs/images/herdr-banner.svg" width="100%" alt="Herdr Agent Browser for Codex, Claude Code and custom CLIs">
+</p>
+
+[Task previews](#preview) · [Session history](#history) · [Characters](#characters) · [Token usage](#xp) · [Session linking](#sessions) · [Adapters](#adapters)
+
+**Spaces** starts with one row per project. Use ☆ to pin a Space, **트리** (Tree) to expand terminals and subtasks, and **간단히** (Compact) to collapse them. **Agents** keeps updating even for collapsed Spaces.
+
+| Counter in the screenshot | Meaning |
+|---|---|
+| 🟡 **작업 중 2** | Two agents are working. Shells and idle agents do not count. |
+| 🔴 **요청중 1** | One agent needs input or approval. |
+| 🟣 **서브 2** | Two subagents are working. They have a separate count. |
+
+Running agents come first, followed by requests, errors and parents with active subagents. **활동만** (Active only) keeps these visible. **전체** (All) also shows completed and idle agents across Spaces, most recent completion first. Opening a result keeps its position. Agents without a known completion time come last in this group.
+
+<a id="preview"></a>
+### Check progress and approval requests
+
+Hover over a character to see its working directory, Git branch, level and XP. [Link its session](#sessions) for task details.
+
+| Status | What the card shows |
+|---|---|
+| Working | Current request, elapsed time, progress and tool activity. |
+| Approval needed | Available reason or tool name. Click the character to approve in its terminal. |
+| Reply needed | The question the agent is waiting on. If the type is unclear, the card says **요청중**. |
+| Done | Up to 220 characters from the last public reply, excluding code blocks. No extra AI call is made. |
+
+Codex approval reasons are read only when visible in the linked terminal’s prompt. Details vary by CLI and connection. Previews and search results stay out of character storage.
+
+<a id="history"></a>
+### Search and resume Codex and Claude Code sessions
+
+1. Open **Agents → 기록** (History) and choose a provider. The newest sessions load first, up to 50 per page.
+2. Try a branch such as `feature/checkout`, a character name or a phrase from your first request. Search also covers titles, folders, Space names and session IDs.
+3. Press Enter or **이전 기록 검색** (Search older sessions) to scan until the next matching page. **검색 중지** (Stop search) stops after the current page.
+
+| Button | Result |
+|---|---|
+| **이동** (Jump) | Focus the terminal already linked to that session. |
+| **재개** (Resume) | Continue in a new tab of a local Space with the same working directory. |
+| **새 Space** (New Space) | Create a Space in the original directory if there is no match. |
+
+Hover over a title for the full directory and session ID. Reconnecting restores the saved character and its [XP](#xp).
+
+Codex lists unarchived local conversations for the current account. Claude Code lists local sessions recorded by this mod’s plugin. Resume is unavailable if the original directory is missing or the session is known to be running elsewhere.
+
+<a id="characters"></a>
+### Give each agent a character
+
+![Herdr sidebar and character editor showing Luna’s portrait, level and token total](docs/images/herdr-agent-party.png)
+
+1. In **AI 관리** (Manage AI), choose **＋ 캐릭터** (New character), pick a name and portrait, then press **저장** (Save). For a running agent, use **⋯** on its card.
+2. Click **＋** beside a local Space and choose a saved character. It opens in a new tab with its name and level intact.
+3. To start fresh, choose an AI under **새 캐릭터로 실행** (Run as a new character). Resumed sessions prefer their previously saved character.
+
+![Creating a character, configuring local token tracking and starting the character in another Space](docs/images/herdr-character-launch.png)
+
+Choose a fox, owl, cat, sprout, rabbit or robot. **내 이미지 선택** (Choose my image) imports a PNG or JPEG up to 5 MB and 4,096 pixels on either side. Herdr stores a copy in `data/agent-browser/portraits/` under its app home. Edits to the same character appear in every tab that uses it.
+
+<a id="xp"></a>
+### Token usage and XP
+
+Characters earn **1 XP per 1,000 tokens**. Open **⋯** to check the token total, XP to the next level and days together.
+
+| Cumulative | Lv.1 | Lv.2 | Lv.3 | Lv.4 | Lv.5 |
+|---|---:|---:|---:|---:|---:|
+| XP | 0 | 100 | 400 | 900 | 1,600 |
+| Tokens | 0 | 100,000 | 400,000 | 900,000 | 1,600,000 |
+
+Luna’s 1,250,000 tokens give her 1,250 XP. She needs another 350 XP for level 5.
+
+For each session the mod keeps the highest cumulative count seen. It sums those counts across the character’s sessions, so resuming a session does not double-count tokens. Claude Code counts each parent-session response once. Missing usage data leaves existing XP intact.
+
+Days together start at the earliest known session start or first observation. Older characters appear first in the saved list.
+
+<a id="sessions"></a>
+### Link Codex sessions and inspect subagents
+
+While Herdr is visible, Agent Browser checks all local Spaces, including collapsed ones. It compares terminal titles and working directories with open conversations in the shared Codex daemon when a terminal appears and about every 20 seconds. Only a unique one-to-one match links automatically. Discovery sends no terminal input and respects manual links.
+
+If a title is missing or duplicated in the same directory, connect manually.
+
+1. Run `/status` in the **parent** Codex terminal.
+2. Copy the entire **Session** ID, including hyphens.
+3. In **트리** (Tree), choose the terminal’s **연결** (Link) button, select **Codex**, paste the ID into **세션 ID** and press **연결**. Use **⋯** to change an existing link.
+
+![Subagent tree and the dialog for linking a parent terminal by Codex session ID](docs/images/herdr-session-tree.png)
+
+| Control | Action |
+|---|---|
+| **＋** next to Spaces | Create a Space. |
+| **＋** beside a Space | Launch an AI or saved character there. |
+| Terminal name | Focus it or preview a child terminal without a pane. |
+| Subagent name | Inspect recent public messages and tool activity. |
+| **프로세스** (Processes) | See local processes started by the agent and their PIDs. |
+
+<details>
+<summary><strong>Process controls and refresh intervals</strong></summary>
+
+The process window identifies the machine. On macOS and Linux, **종료** sends `SIGTERM` and **강제 종료** sends `SIGKILL`. On confirmation, the mod checks the PID and ownership again. Detached tasks can appear if they retain the launch identifier. Jobs on remote machines or managed by separate daemons are outside this view.
+
+While Herdr is visible, the mod polls linked local sessions and open detail views in batches of up to three about every four seconds. Usage is checked on first load, on status changes, then roughly every 30 seconds while working or every two minutes otherwise. Many Spaces can extend this interval. Reply detection uses Korean and English questions in the final public response and can miss some requests.
 
 </details>
 
 <a id="file-location"></a>
-## 2 · File Path로 생성된 파일 찾기
+## File Path · Find files generated by Codex
 
-**Codex 미리보기**에서 파일을 열었다면 터미널 상단 **Codex** 옆의 **파일 위치 P**를 누르세요. 미리보기에서 키보드 `p`를 눌러도 됩니다. 오른쪽에 **File path**와 전체 경로가 뜨고, 터미널 상단에 **Files · 복사 · Finder**가 표시됩니다. `c`는 경로 복사, `p`를 한 번 더 누르면 파일 내용으로 돌아갑니다. README에 보이는 `<h1>`, `<img>` 등은 문서에 포함된 HTML입니다.
+When a link opens **inside the Codex terminal preview**, click **파일 위치 P** beside **Codex** in the terminal header or press `p`. The right pane shows **File path**. The header now offers **Files**, **복사** (Copy) and, for local files, **Finder** on macOS or **탐색기** (File Explorer) on Windows. Press `c` to copy the path or `p` again to return to the content.
 
-Codex 연동은 현재 터미널에 보이는 경로를 사용합니다. **File path** 화면을 닫으면 연동도 끝납니다. **Herdr 편집기**로 연 파일은 편집기가 알려 주는 경로가 바로 표시됩니다. 긴 경로는 상단에 마우스를 올려 확인하세요.
+- **Files** opens the containing folder with the file highlighted at the top. If Files is already open, press **파일 위치 P** there.
+- **복사** copies the absolute path, including the filename. **Finder** selects the local file in macOS Finder. On Windows, **탐색기** selects it in File Explorer.
+- **작업 폴더** (Working folder) brings back the project tree. **파일 위치** (File location) follows the open document again.
 
-- **Files**를 누르면 현재 파일이 있는 폴더가 열리고 파일이 맨 위에 강조됩니다. Files 패널을 먼저 열었다면 **파일 위치 P**를 눌러 이동하세요.
-- **복사**는 파일 이름을 포함한 전체 경로를 복사합니다. macOS에서 로컬 파일을 열었다면 **Finder**를 눌러 해당 파일을 선택할 수도 있습니다.
-- Files 패널의 **작업 폴더**를 누르면 기존 폴더로 돌아갑니다. **파일 위치**를 누르면 다시 열린 파일을 따라갑니다.
+Codex exposes the path only while **File path** is visible. The **Herdr editor** shares its path directly. Hover over the header to read a long path.
 
-설치기는 호환되는 기본 패널을 복제해 `agent-browser-pane` 또는 `agent-browser-sheet-pane`, `agent-browser-files`를 만듭니다. 원본 패널은 그대로 유지됩니다. Herdr 업데이트로 구조가 달라져 복제할 수 없는 패널은 기존 동작을 유지합니다.
+File Path creates private copies of compatible panels under `agent-browser-pane` or `agent-browser-sheet-pane` and `agent-browser-files`. If a Herdr update changes a panel’s structure, the installer keeps the original panel where it cannot apply the integration.
 
-<a id="browser"></a>
-## 1 · Agent Browser
+<a id="troubleshooting"></a>
+## Troubleshooting
 
-<h1 align="center">
-  <img src="docs/images/herdr-banner.svg" width="100%" alt="Herdr Agent Browser">
-</h1>
+**Why is my Codex token count empty?** Check the [session link](#sessions) first. Under **AI 관리 → Codex 로컬 토큰 집계**, switch **꺼짐** (Off) to **켜짐** (On). This opt-in fallback reads the linked session ID and latest cumulative token count from local logs only when the normal usage query returns no data.
 
-<p align="center">
-  <strong>캐릭터에 마우스를 올려 진행 상황을 보고, 클릭해서 터미널로 이동하세요.<br>
-  닫아 둔 대화도 캐릭터 이름으로 찾아 이어갈 수 있습니다.</strong>
-</p>
-<p align="center">
-  <a href="#install">선택 설치</a>
-  &nbsp; · &nbsp; <a href="#preview">작업 미리보기</a>
-  &nbsp; · &nbsp; <a href="#file-location">파일 위치</a>
-  &nbsp; · &nbsp; <a href="#history">세션 기록</a>
-  &nbsp; · &nbsp; <a href="#characters">캐릭터 만들기</a>
-  &nbsp; · &nbsp; <a href="#xp">토큰과 레벨</a>
-  &nbsp; · &nbsp; <a href="#sessions">세션 연결</a>
-  &nbsp; · &nbsp; <a href="#adapters">어댑터</a>
-</p>
+**Why do I see HTML tags in the preview?** Codex can show the source of a Markdown file. Tags such as `<h1>` and `<img>` belong to the document. Press `p` to display the path.
 
-![왼쪽은 Agents 목록, 가운데는 작업 중인 루나와 답변을 기다리는 미루의 미리보기, 오른쪽은 이동·재개·새 Space를 선택하는 세션 기록 창](docs/images/herdr-preview-history.png)
-
-**루나**는 쿠폰 적용 후 결제 금액을 확인하고, **미루**는 기본 버튼에 어떤 색을 쓸지 묻고 있습니다. 미루를 누르면 `design-kit`의 해당 터미널로 이동합니다. 오른쪽 **세션 기록**에서 노바의 **재개**를 누르면 릴리스 노트 작성을 이어갈 수 있습니다.
-
-<sub>Herdr에서 예시 데이터로 촬영한 화면입니다. 비교하기 쉽도록 두 캐릭터의 미리보기와 세션 기록 창을 나란히 배치했습니다.</sub>
-
-| 화면에 보이는 숫자 | 의미 |
-| --- | --- |
-| 🟡 **작업 중 2** | 루나와 모카가 일하고 있습니다. 일반 셸과 대기 중인 AI는 제외합니다. |
-| 🔴 **요청중 1** | 미루가 답변이나 승인을 기다립니다. |
-| 🟣 **서브 2** | 루나가 맡긴 내부 작업 두 개입니다. 상위 에이전트 수와 별도로 셉니다. |
-
-**Spaces**는 프로젝트별 한 줄로 시작합니다. <kbd>☆</kbd>로 자주 쓰는 Space를 고정하고 **트리**로 터미널과 하위 작업을 펼치세요. **간단히**를 누르면 한 줄 목록으로 돌아갑니다.
-
-**Agents**는 Space를 접어도 계속 갱신됩니다. 작업 중인 캐릭터가 맨 앞에 오고, 응답 요청과 오류, 서브에이전트가 작업 중인 캐릭터가 뒤따릅니다. **활동만**을 누르면 이 항목들만 남습니다.
-
-**전체**에서는 모든 Space의 **완료·대기** 카드를 모아 가장 최근에 작업을 마친 캐릭터부터 보여줍니다. 완료 카드를 열어 대기로 바뀌어도 순서는 유지됩니다. 아직 작업을 마친 적이 없거나 완료 시각을 알 수 없는 카드는 이 목록의 끝에 표시됩니다.
-
-<a id="preview"></a>
-## 🔎 캐릭터로 작업 미리보기
-
-**Agents**에서 캐릭터에 마우스를 잠시 올리면 작업 폴더와 Git 브랜치, 레벨과 XP가 보입니다. [세션을 연결](#sessions)하면 현재 요청과 최근 활동도 확인할 수 있습니다.
-
-| 캐릭터 상태 | 미리보기에서 확인할 내용 |
-| --- | --- |
-| 🟡 작업 중 | 현재 요청과 경과 시간, 최근 진행 메시지, 도구 실행 상태를 보여줍니다. |
-| 🔴 승인 요청 | 확인할 수 있는 승인 사유나 도구 이름을 표시합니다. 캐릭터를 눌러 원래 터미널에서 승인하세요. |
-| 🔴 답변 요청 | 에이전트가 기다리는 질문을 보여줍니다. 요청 종류를 구분할 수 없으면 **요청중**으로 표시합니다. |
-| 🟢 완료 | 마지막 공개 답변에서 코드 블록을 제외하고 최대 220자를 보여줍니다. 별도로 AI를 호출하지 않습니다. |
-
-Codex의 명령 실행 승인 사유는 연결된 터미널의 승인 창에 표시될 때만 읽습니다. CLI나 세션 연결 상태에 따라 일부 정보가 비어 있을 수 있습니다. 미리보기와 검색 결과는 캐릭터 저장소에 복사하지 않습니다.
-
-<a id="history"></a>
-## 🕘 지난 세션 찾기와 재개
-
-1. **Agents → 기록**을 열고 사용할 AI를 선택하세요. 최근 기록부터 한 번에 최대 50건을 불러옵니다.
-2. `노바`, `릴리스 노트`, `feature/checkout`처럼 기억나는 단어를 입력하세요. 제목, 첫 요청의 앞부분, 폴더, 브랜치, 캐릭터 이름, Space 이름, 세션 ID에서 일치하는 항목이 바로 보입니다.
-3. 더 오래된 대화는 <kbd>Enter</kbd> 또는 **이전 기록 검색**으로 찾으세요. 다음 일치 항목이 있는 페이지까지 검색합니다. **검색 중지**를 누르면 현재 페이지까지만 읽습니다.
-
-| 기록 창에 보이는 버튼 | 누르면 열리는 곳 |
-| --- | --- |
-| **이동** | 같은 세션이 이미 연결된 터미널로 이동합니다. |
-| **재개** | 작업 폴더가 일치하는 로컬 Space의 새 탭에서 대화를 이어갑니다. |
-| **새 Space** | 일치하는 Space가 없으면 원래 작업 폴더에 새 Space를 만들어 대화를 이어갑니다. |
-
-세션을 다시 연결하면 저장한 캐릭터와 [누적 XP](#xp)가 이어집니다. 기록의 제목에 마우스를 올리면 전체 폴더 경로와 세션 ID를 확인할 수 있습니다.
-
-> [!NOTE]
-> **Codex**는 현재 계정의 로컬 대화 중 보관함에 넣은 대화를 제외하고 표시합니다. **Claude Code**는 이 모드의 플러그인이 기록한 로컬 대화를 표시합니다. 원래 폴더가 없거나 다른 곳에서 실행 중으로 확인된 세션에는 재개 버튼이 표시되지 않습니다.
-
-<a id="characters"></a>
-## 🎨 나만의 캐릭터 만들기
-
-![Herdr 사이드바에 작업 중인 루나와 모카, 응답을 기다리는 미루가 보이고 오른쪽에 루나의 레벨과 초상화 편집창이 열려 있는 예시](docs/images/herdr-agent-party.png)
-
-1. **AI 관리 → ＋ 캐릭터**에서 이름과 초상화를 선택하고 **저장**하세요. 이미 실행 중인 에이전트는 아래쪽 **Agents**에서 캐릭터 오른쪽 <kbd>⋯</kbd>를 누르면 됩니다.
-2. 원하는 Space 옆 <kbd>＋</kbd>를 누르고 저장한 캐릭터를 선택하세요. 그 Space의 새 탭에서 실행되며, 다른 프로젝트로 옮겨도 이름과 레벨이 이어집니다.
-3. 별도로 키우고 싶다면 **새 캐릭터로 실행** 아래에서 AI 이름을 선택하세요. 기존 대화를 재개할 때는 해당 세션에 저장한 캐릭터가 우선합니다.
-
-![AI 관리에서 캐릭터를 만들고 Codex 로컬 토큰 집계를 설정하는 화면과, 다른 Space에서 저장한 캐릭터를 불러오는 화면](docs/images/herdr-character-launch.png)
-
-기본 초상화는 **여우, 부엉이, 고양이, 새싹, 토끼, 로봇** 여섯 가지입니다. **내 이미지 선택**으로 PNG나 JPEG를 불러올 수도 있습니다. 파일은 최대 5 MB, 가로와 세로는 각각 4,096픽셀까지 지원합니다. 선택한 이미지는 Herdr 앱 홈의 `data/agent-browser/portraits/`에 복사됩니다.
-
-같은 캐릭터를 여러 탭에서 사용하면 이름과 이미지 변경이 모든 탭에 반영됩니다. 저장한 캐릭터를 불러오는 기능은 로컬 Space에서 지원합니다.
-
-<a id="xp"></a>
-## ✨ 토큰과 레벨
-
-**1,000토큰마다 1 XP**를 받습니다. 캐릭터의 <kbd>⋯</kbd>에서 누적 토큰, 다음 레벨까지 남은 XP, 함께한 일수를 확인하세요.
-
-| | Lv.1 | Lv.2 | Lv.3 | Lv.4 | Lv.5 |
-| --- | ---: | ---: | ---: | ---: | ---: |
-| 누적 XP | 0 | 100 | 400 | 900 | 1,600 |
-| 누적 토큰 | 0 | 10만 | 40만 | 90만 | 160만 |
-
-첫 화면의 루나는 **125만 토큰**으로 **1,250 XP**를 모았습니다. Lv.4와 Lv.5 사이의 절반에 도달했고, **350 XP**를 더 모으면 Lv.5가 됩니다.
-
-여러 세션에서 같은 캐릭터를 쓰면 세션마다 확인한 최대 누적값을 한 번씩만 더합니다. 대화를 다시 열어도 이전 사용량이 중복 적립되지 않습니다. **함께한 일수**는 확인한 세션 시작일이나 처음 관측한 시점부터 계산합니다. 저장한 캐릭터는 오래 함께한 순서로 표시합니다.
-
-> [!TIP]
-> **Codex에서 XP가 오르지 않나요?** 먼저 [세션 연결](#sessions)을 확인하세요. 연결 후에도 사용량이 비어 있으면 **AI 관리 → Codex 로컬 토큰 집계**에서 **꺼짐**을 눌러 켜세요. 기본값은 꺼짐입니다. 이 옵션을 켜면 공식 조회값이 없을 때만 연결된 세션의 로컬 기록에서 ID와 최근 토큰 누계를 읽습니다.
-
-Claude Code는 부모 세션의 응답별 토큰을 중복 없이 합산합니다. 사용량을 확인할 수 없는 동안에는 기존 XP가 유지됩니다.
-
-<a id="sessions"></a>
-## 🌳 세션 연결과 하위 작업
-
-Herdr 창이 보이면 Agent Browser가 **접힌 Space를 포함한 모든 로컬 Space**에서 Codex 터미널을 확인합니다. 새 터미널을 발견했을 때와 약 20초마다 공유 데몬에 열린 대화의 제목과 실제 작업 폴더를 대조합니다. 두 정보가 한 터미널과 한 대화에만 일치하면 자동으로 연결하며, 터미널에 명령을 입력하지 않습니다.
-
-연결되면 해당 세션의 누적 토큰부터 반영합니다. 작업 중에는 약 30초, 대기 중에는 약 2분마다 사용량을 다시 확인합니다. 여러 Space가 열려 있으면 순서대로 조회하므로 조금 더 걸릴 수 있습니다.
-
-> [!TIP]
-> 대화 제목이 없거나 같은 폴더에 같은 제목의 대화가 여러 개 있으면 아래 방법으로 직접 연결하세요. 수동으로 지정한 세션은 자동 검색에서 변경하지 않습니다. 터미널에서 대화를 바꾼 뒤 예전 대화가 보이면 **⋯**에서 연결을 갱신하세요.
-
-**트리**를 열면 같은 Space에서 실행한 AI마다 별도의 터미널과 하위 작업이 보입니다. 아래 예시에서 루나는 레이아웃 점검과 접근성 테스트를 동시에 진행합니다. 모카의 기존 Codex 대화를 연결하려면 **테스트 실행** 행의 **연결**을 누릅니다.
-
-![상세 트리에서 루나의 내부 작업 두 개와 모카의 연결 버튼을 확인하고, 세션 연결 창에 Codex 세션 ID를 입력하는 예시](docs/images/herdr-session-tree.png)
-
-1. 연결할 **부모 터미널**의 Codex 입력창에서 `/status`를 실행합니다.
-2. **Session** 항목이나 탭에서 하이픈을 포함한 ID 전체를 복사합니다.
-3. Herdr에서 해당 **터미널 행 → 연결 → Codex**를 선택하고 **세션 ID**에 붙여 넣은 뒤 **연결**을 누릅니다. 이미 연결된 터미널은 행 오른쪽 <kbd>⋯</kbd>에서 바꿀 수 있습니다.
-
-| 누르는 곳 | 동작 |
-| --- | --- |
-| Spaces 제목 옆 <kbd>＋</kbd> | 새 Space를 만듭니다. |
-| 개별 Space 옆 <kbd>＋</kbd> | 해당 Space에서 AI나 저장한 캐릭터를 실행합니다. |
-| 터미널 이름 | 해당 터미널로 이동합니다. 독립 화면이 없는 자식 터미널은 미리보기로 열립니다. |
-| 내부 서브에이전트 이름 | 해당 작업의 최근 공개 메시지와 도구 활동을 표시합니다. |
-| 터미널 행의 **프로세스** | 로컬 에이전트가 실행한 작업과 PID를 보여줍니다. |
-
-<details>
-<summary><strong>프로세스 종료와 상태 갱신 방식</strong></summary>
-
-프로세스 창 상단에 실행 머신이 표시됩니다. **종료**는 `SIGTERM`, **강제 종료**는 `SIGKILL`을 사용합니다. 확인을 누르면 선택한 PID와 소유 관계를 다시 검사합니다. 부모와 분리된 작업도 사이드바에서 시작한 에이전트의 실행 식별자가 남아 있으면 표시할 수 있습니다. 원격 머신이나 별도 데몬에 맡긴 작업은 조회할 수 없습니다.
-
-Herdr 창이 보일 때 연결된 로컬 세션과 열린 상세 화면을 약 4초마다 최대 3개씩 순환 조회합니다. 토큰은 첫 조회와 상태 전환 시점에 요청하며, 작업 중에는 약 30초, 그 외에는 약 2분 간격으로 다시 요청합니다. 마지막 공개 답변에서 한국어와 영어 질문을 추정하므로 일부 응답 요청은 누락될 수 있습니다.
-
-</details>
+**Why is a remote session missing details?** Remote Spaces show terminals and parent-child relationships provided by Herdr. Internal thread inspection and session hooks run locally.
 
 <a id="adapters"></a>
-## 🔌 AI와 어댑터
+## CLI support and custom adapters
 
-Codex는 기본으로 등록됩니다. 다른 AI는 **AI 관리 → ＋ AI 추가**에서 표시 이름, 실행 명령, 어댑터를 저장하세요. 명령은 `codex --model "모델명"`처럼 따옴표가 있는 문자열이나 JSON 문자열 배열로 입력할 수 있습니다. 셸 확장이 필요하면 별도 실행 스크립트를 등록하세요.
+Codex is registered by default. To add another tool, go to **AI 관리 → ＋ AI 추가** (Add AI). Save a display name, a launch command and an adapter. Commands accept quoted arguments such as `codex --model "MODEL"` or a JSON array of strings. Use a wrapper script for shell expansion.
 
-| 어댑터 | 연결 방법과 지원 범위 |
-| --- | --- |
-| **Codex** | 같은 CLI와 `CODEX_HOME`을 사용하세요. 실험적 App Server를 통해 연결된 부모 스레드의 자손을 조회합니다. 공유 데몬이 없으면 마지막 턴 기록을 사용하므로 비정상 종료 직후에는 상태가 늦게 반영될 수 있습니다. |
-| **Claude Code** | 명령에 `claude`를 입력하고 Claude Code 어댑터를 선택하세요. 사이드바에서 시작한 세션만 전용 플러그인을 사용합니다. 기존 설정과 인수는 유지하며 세션 이벤트는 Herdr 앱 홈의 `data/agent-browser/claude/`에 저장합니다. |
-| **터미널만** | 등록한 CLI와 `hc run`으로 시작한 자식 터미널을 표시합니다. |
-| **외부 어댑터** | 직접 만든 로컬 실행 파일에서 작업 관계, 상태, 활동 기록과 선택적 XP 데이터를 받습니다. |
-
-원격 Space에서는 Herdr가 제공하는 터미널과 부모·자식 관계를 표시합니다. 내부 스레드 조회와 세션 훅은 로컬 머신에서 동작합니다.
+| Adapter | Behavior |
+|---|---|
+| **Codex** | Use the same CLI and `CODEX_HOME`. The experimental App Server supplies descendants of the linked parent thread. Without a shared daemon the mod uses the last turn, which may lag after a crash. |
+| **Claude Code** | Enter `claude` and choose the Claude Code adapter. Only sessions launched from the sidebar load its plugin. Existing settings and arguments are preserved. Events are saved under `data/agent-browser/claude/` in Herdr’s app home. |
+| **터미널만** (Terminal only) | Shows the registered CLI and child terminals created by `hc run`. |
+| **외부 어댑터** (External adapter) | A local executable supplies task relationships, status, activity and optional XP data. |
 
 <details>
-<summary><strong>외부 어댑터의 JSON 요청과 응답 예시</strong></summary>
+<summary><strong>External adapter JSON protocol</strong></summary>
 
-실행 권한이 있는 파일의 절대 경로를 등록하고 터미널의 **연결**에서 세션을 지정하세요. 외부 어댑터는 로그인한 사용자의 권한으로 실행됩니다. 호출마다 표준 입력에서 JSON 한 개를 읽습니다.
+Register an absolute path to an executable and link a session with **연결**. The adapter runs with your user permissions. Each invocation reads one JSON object from standard input.
 
 ```json
 {"version":1,"session":"root-session","detail":null}
 ```
 
-표준 출력으로 JSON 한 개를 반환합니다.
+Return one JSON object on standard output.
 
 ```json
 {
   "nodes": [
-    {"id":"worker-1","parent":"root-session","title":"테스트 실패 원인 조사","status":"working"},
-    {"id":"worker-2","parent":"worker-1","title":"회귀 테스트 확인","status":"done"}
+    {"id":"worker-1","parent":"root-session","title":"Investigate failing tests","status":"working"},
+    {"id":"worker-2","parent":"worker-1","title":"Check regressions","status":"done"}
   ],
   "detail": [],
   "rootStatus": "blocked",
   "preview": {
-    "task": "테스트 실패 원인 조사",
+    "task": "Investigate failing tests",
     "branch": "feature/checkout",
-    "activity": "회귀 테스트 완료",
+    "activity": "Regression tests complete",
     "wait": "input",
-    "reason": "수정 사항을 어느 브랜치에 반영할까요?"
+    "reason": "Which branch should receive the fix?"
   },
   "totalTokens": 1250000
 }
 ```
 
-- 자식 행을 누르면 요청의 `detail`에 그 자식 ID가 들어갑니다. 해당 세션의 자손인지 확인한 뒤 응답의 `detail`에 사람이 읽을 활동 기록을 문자열 배열로 담으세요.
-- 노드의 `task` 문자열은 사이드바 두 번째 줄에 표시됩니다. 상태는 `working`, `blocked`, `idle`, `done`, `error`, `unknown`을 지원합니다.
-- 부모가 사용자 응답을 기다리는 동안에만 최상위에 `"rootStatus": "blocked"`를 넣으세요. 조회 실패 시 0이 아닌 종료 코드를 반환하세요.
-- 선택 필드 `totalTokens`에는 세션의 누적 토큰 수를 정수로, `startedAt`에는 세션 시작 시각을 Unix 밀리초로 보냅니다. 모르는 값은 생략하세요.
-- 캐릭터 카드에는 선택 객체 `preview`를 사용합니다. `task`는 현재 요청, `update`는 진행 메시지, `activity`는 최근 도구 활동, `result`는 완료 결과입니다. `branch`와 현재 작업 시작 시각 `turnAt`(Unix 밀리초)도 지원합니다. 응답을 기다릴 때는 `wait`에 `approval` 또는 `input`을 넣고 `reason`에 표시할 질문이나 사유를 보내세요. 공개 가능한 내용만 보내세요.
+- Clicking a child sends its ID in `detail`. Verify that it descends from the requested session and return its activity as an array of strings in `detail`.
+- A node’s `task` appears on the second line. Supported states are `working`, `blocked`, `idle`, `done`, `error` and `unknown`.
+- Set `"rootStatus": "blocked"` only while the parent awaits a reply. Exit with a nonzero code on failure.
+- Optional `totalTokens` is a cumulative integer. `startedAt` is the session start in Unix milliseconds. Omit unknown values.
+- The optional `preview` accepts `task`, `update`, `activity`, `result`, `branch` and `turnAt` (turn start in Unix milliseconds). For a pending request, set `wait` to `approval` or `input` and put the prompt or reason in `reason`. Include only information suitable for display.
 
 </details>
 
 <details>
-<summary><strong>새 기능을 메뉴에 추가하기 · 개발 · 테스트 · 배포</strong></summary>
+<summary><strong>Add a feature, test and package a release</strong></summary>
 
-1. 기능별 파일을 `mods/<기능 ID>/`에 둡니다. 예를 들어 시계를 추가한다면 `mods/clock/`을 만듭니다.
-2. `install.py`의 `add_browser`와 `add_file_locations`처럼 레이아웃에 기능을 연결하는 함수를 만듭니다. `update`가 참일 때만 설치 대상 파일을 `files`에 담으세요. 다른 기능을 설치할 때도 기존 레이아웃 연결은 유지해야 합니다.
-3. `FEATURES` 마지막에 `"clock": Feature("Clock", "시계", ("clock",), add_clock)`을 추가합니다. 등록 순서대로 번호가 붙어 3번과 전체 설치에 자동으로 포함됩니다. 기존 번호와 설치 기록을 유지하도록 순서와 ID를 보존하세요.
-4. README의 선택 표와 설치 테스트를 갱신하세요. 배포 스크립트는 `mods/` 아래의 Python, JS, JSON, SVG 파일을 포함합니다. 다른 형식의 리소스가 필요하면 `scripts/package.py`에도 등록하세요.
+1. Put the feature in `mods/<feature-id>/`, for example `mods/clock/`.
+2. In `install.py`, follow `add_browser` and `add_file_locations` to connect the feature to the layout. Add files to `files` only when `update` is true. Keep the layout connection when other features are updated.
+3. Append `"clock": Feature("Clock", "Clock display", ("clock",), add_clock)` to `FEATURES`. Appending preserves existing IDs and numbers. The new entry becomes option 3 and joins the all-features selection.
+4. Update each README and the installer tests. The packager includes Python, JS, JSON and SVG files under `mods/`. Register other formats in `scripts/package.py`.
 
 ```sh
 python3 -m unittest discover -s tests
@@ -286,6 +272,8 @@ node --test tests/*.test.mjs
 python3 scripts/package.py
 ```
 
-설치 파일은 `dist/herdr-custom.zip`에 생성됩니다. [GitHub Actions](https://github.com/SeongMyeong/herdr_customize_for_me/actions/workflows/release.yml)는 push와 pull request에서 테스트와 패키징을 실행합니다. `v0.1.0` 형식의 버전 태그를 올리면 검증한 ZIP을 [GitHub Releases](https://github.com/SeongMyeong/herdr_customize_for_me/releases)에 첨부합니다.
+The archive is `dist/herdr-mods.zip`. [GitHub Actions](https://github.com/SeongMyeong/herdr-mods/actions/workflows/release.yml) runs tests and packaging on pushes and pull requests. Version tags like `v0.1.0` attach the verified ZIP to [GitHub Releases](https://github.com/SeongMyeong/herdr-mods/releases).
 
 </details>
+
+If Herdr Mods saves you a trip through your tabs, consider starring the project. When [reporting an issue](https://github.com/SeongMyeong/herdr-mods/issues), include your OS, layout and steps to reproduce. Remove private paths and prompts before sharing screenshots.

@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, v_flex } from "gpui-base";
 import { shared, setShared, theme, run, hc, appHome, spaces, terminals, pickFiles, exec } from "herdr";
 import { parseCommand } from "./model.js";
-import { profiles, storeKey, usageKey, open, close, button, hint, line, column, text, launchArgs } from "./controls.js";
+import { profiles, storeKey, usageKey, open, close, button, hint, line, column, text, launchArgs, absolute, python } from "./controls.js";
 import { book, collection, newCharacter, portraits, portrait, saveCharacter } from "./characters.js";
 
 const adapters = { none:"터미널만", codex:"Codex", claude:"Claude Code", external:"외부 어댑터" };
@@ -44,7 +44,7 @@ export class Forms {
       try {
         const files = await pickFiles({prompt:"캐릭터 이미지 선택"});
         if (!files?.length) return;
-        const result = await exec("python3",[appHome()+"/mods/agent-browser/bridge.py","portrait",files[0]],{timeout:10000});
+        const result = await exec(python(),[appHome()+"/mods/agent-browser/bridge.py","portrait",files[0]],{timeout:10000});
         if (result.code !== 0) throw new Error(result.stderr || "이미지를 불러올 수 없습니다.");
         this.avatar = JSON.parse(result.stdout).path;
       } catch (e) { this.error = String(e.message || e).trim().slice(0,180); }
@@ -88,7 +88,7 @@ export class Forms {
       if (!name) throw new Error("표시 이름을 입력하세요.");
       const argv = parseCommand(this.command.value());
       const executable = this.path.value().trim();
-      if (this.adapter === "external" && !executable.startsWith("/")) throw new Error("어댑터 실행 파일의 절대 경로를 입력하세요.");
+      if (this.adapter === "external" && !absolute(executable)) throw new Error("어댑터 실행 파일의 절대 경로를 입력하세요.");
       const list = profiles();
       const original = list.find(x => x.id === this.p.editId);
       const item = {id:original?.id || idFor(), name, argv, adapter:this.adapter, enabled:original?.enabled ?? true};

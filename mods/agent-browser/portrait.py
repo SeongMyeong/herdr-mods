@@ -43,10 +43,10 @@ def import_portrait(source):
     dest.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
     if not dest.is_file() or dest.is_symlink():
         with NamedTemporaryFile(dir=dest.parent,delete=False) as tmp:
-            try:
-                tmp.write(data)
-                tmp.flush()
-                os.replace(tmp.name,dest)
-            finally:
-                Path(tmp.name).unlink(missing_ok=True)
+            tmp.write(data)
+        try:
+            # Windows can only rename a closed file.
+            os.replace(tmp.name,dest)
+        finally:
+            Path(tmp.name).unlink(missing_ok=True)
     return {'path':relative.as_posix()}

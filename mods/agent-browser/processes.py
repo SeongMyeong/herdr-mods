@@ -3,6 +3,7 @@ from dataclasses import dataclass
 import ctypes
 from functools import lru_cache
 import hashlib
+import json
 import os
 from pathlib import Path
 import re
@@ -11,13 +12,16 @@ import subprocess
 import sys
 
 
-SHELLS = {'ash', 'bash', 'dash', 'fish', 'ksh', 'nu', 'sh', 'tcsh', 'zsh'}
+WINDOWS = sys.platform == 'win32'
+SHELLS = {'ash', 'bash', 'cmd', 'dash', 'fish', 'ksh', 'nu', 'powershell', 'pwsh', 'sh', 'tcsh', 'zsh'}
 RUN_TOKEN = re.compile(r'[0-9a-f]{24}')
 pidfd_open = getattr(os, 'pidfd_open', None)
 
 
 def executable_name(path):
     name = os.path.basename(path).lstrip('-').lower()
+    if WINDOWS:
+        name = re.sub(r'\.(?:exe|cmd|bat)$', '', name.rsplit('\\', 1)[-1])
     return 'claude' if name == 'claude-code' else name
 
 
@@ -29,10 +33,12 @@ class Process:
     uid: int
     started: str
     command: str
+    image: str = ''
 
     @property
     def executable(self):
-        return executable_name(self.command.split(maxsplit=1)[0])
+        # Windows quotes paths with spaces, so prefer the image name it reports.
+        return executable_name(self.image or self.command.split(maxsplit=1)[0])
 
     def describe(self, version):
         key = f'{self.pid}\0{self.uid}\0{self.started}\0{self.command}'.encode()
@@ -54,7 +60,31 @@ def parse_table(text):
     return processes
 
 
+def parse_windows_table(text):
+    """Win32_Process rows. Windows has no process groups, so each PID is its own."""
+    rows = json.loads(text or '[]')
+    processes = {}
+    for row in rows if isinstance(rows, list) else [rows]:
+        try:
+            pid, parent = int(row['ProcessId']), int(row['ParentProcessId'])
+        except (KeyError, TypeError, ValueError):
+            continue
+        image = row.get('Name') or ''
+        processes[pid] = Process(pid, parent, pid, 0, str(row.get('CreationDate') or ''),
+                                 row.get('CommandLine') or image, image)
+    return processes
+
+
 def process_table():
+    if WINDOWS:
+        script = ('[Console]::OutputEncoding=[Text.Encoding]::UTF8;'
+                  'Get-CimInstance Win32_Process|Select-Object ProcessId,ParentProcessId,Name,CommandLine,'
+                  '@{n="CreationDate";e={if($_.CreationDate){$_.CreationDate.ToFileTimeUtc()}}}'
+                  '|ConvertTo-Json -Compress')
+        result = subprocess.run(['powershell.exe', '-NoProfile', '-NonInteractive', '-Command', script],
+                                capture_output=True, text=True, encoding='utf-8', errors='replace',
+                                check=True, timeout=8, creationflags=0x08000000)
+        return parse_windows_table(result.stdout)
     result = subprocess.run(['/bin/ps', '-axww', '-o', 'pid=,ppid=,pgid=,uid=,lstart=,stat=,command='],
                             capture_output=True, text=True, errors='replace', check=True, timeout=3,
                             env={**os.environ, 'LC_ALL': 'C'})
@@ -66,7 +96,25 @@ def libproc():
     return ctypes.CDLL('/usr/lib/libproc.dylib')
 
 
+def windows_start(pid):
+    """Creation time in FILETIME ticks, which differs when Windows reuses a PID."""
+    kernel = ctypes.WinDLL('kernel32', use_last_error=True)
+    kernel.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel.OpenProcess(0x1000, False, pid)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return None
+    try:
+        times = [ctypes.c_uint64() for _ in range(4)]
+        if not kernel.GetProcessTimes(ctypes.c_void_p(handle), *(ctypes.byref(t) for t in times)):
+            return None
+        return str(times[0].value)
+    finally:
+        kernel.CloseHandle(ctypes.c_void_p(handle))
+
+
 def process_version(pid):
+    if WINDOWS:
+        return windows_start(pid)
     if sys.platform.startswith('linux'):
         try:
             # Field 22 is start time in clock ticks. The executable name may contain spaces.
@@ -95,6 +143,7 @@ def signal_process(pid, version, signum, descriptor):
     else:
         if process_version(pid) != version:
             raise ProcessLookupError('프로세스가 종료되었거나 실행 정보가 변경되었습니다.')
+        # On Windows every signal number ends the process with TerminateProcess.
         os.kill(pid, signum)
 
 
@@ -125,7 +174,8 @@ def owned_processes(terminal, program):
     if terminal['state'] != 'live':
         return []
     by_pid = process_table()
-    uid = os.geteuid()
+    # Windows rows carry no owner. Ancestry from the terminal still scopes the list.
+    uid = 0 if WINDOWS else os.geteuid()
     terminal_root = by_pid.get(terminal.get('pid'))
     if not terminal_root or terminal_root.uid != uid:
         return []
@@ -198,7 +248,9 @@ def stop_process(terminal, program, pid, identity, force):
         if not any(row['pid'] == pid and row['identity'] == identity for row in owned_processes(terminal, program)):
             raise ValueError('프로세스가 종료되었거나 실행 정보가 변경되었습니다.')
         version, _, _ = identity.partition(':')
-        signal_process(pid, version, signal.SIGKILL if force else signal.SIGTERM, descriptor)
+        # Windows defines no SIGKILL, and its SIGTERM is already a forced stop.
+        signum = signal.SIGKILL if force and hasattr(signal, 'SIGKILL') else signal.SIGTERM
+        signal_process(pid, version, signum, descriptor)
     finally:
         if descriptor is not None:
             os.close(descriptor)

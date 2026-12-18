@@ -1,13 +1,11 @@
 import { Input, InputState, v_flex } from "gpui-base";
 import { appHome, checking, exec, run, theme } from "herdr";
-import { button, close, column, focusRow, hint, launchArgs, line, profiles, text } from "./controls.js";
+import { absolute, basename, button, close, column, focusRow, folderKey, hint, launchArgs, line, profiles, python, text } from "./controls.js";
 import { book, character, collection, portrait } from "./characters.js";
 
 const providers = () => profiles().filter(p => p.enabled && ["codex","claude"].includes(p.adapter));
 const valid = s => /^[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}$/i.test(s?.id) &&
-  typeof s.cwd === "string" && s.cwd.startsWith("/") && !/[\x00-\x1f]/.test(s.cwd);
-const basename = path => path.split("/").filter(Boolean).pop() || "/";
-const folderKey = path => path?.replace(/\/+$/,"") || (path === "/" ? "/" : "");
+  absolute(s.cwd) && !/[\x00-\x1f]/.test(s.cwd);
 
 function timestamp(ms) {
   if (!Number.isFinite(ms)) return "";
@@ -74,7 +72,7 @@ export class HistoryView {
         const seen = new Set(), match = matchingSession(profile,this.groups(),query);
         do {
           seen.add(this.cursor);
-          const result = await exec("python3",[appHome()+"/mods/agent-browser/bridge.py","history",
+          const result = await exec(python(),[appHome()+"/mods/agent-browser/bridge.py","history",
             profile.adapter,profile.argv[0],this.cursor],{timeout:15000});
           if (result.code !== 0) throw new Error(result.stderr || "세션 기록을 불러올 수 없습니다.");
           const data = JSON.parse(result.stdout);

@@ -67,3 +67,9 @@ test("a recycled terminal cannot inherit an automatic Codex binding from a previ
   term.labels["agent-browser.session"]=JSON.stringify(["codex","","manual"]);
   assert.equal(readSession(term,providers[0]),"manual");
 });
+test("Windows executables and npm shims match the same profile as on macOS",()=>{
+  const term = {argv:["C:\\Users\\me\\AppData\\Roaming\\npm\\codex.CMD"]};
+  assert.equal(matchProfile(term,null,providers)?.id,providers[0].id);
+  assert.equal(matchProfile({argv:["C:/tools/Codex.exe"]},null,providers)?.id,providers[0].id);
+  assert.equal(matchProfile({argv:["C:\\tools\\other.exe"]},null,providers),null);
+});
