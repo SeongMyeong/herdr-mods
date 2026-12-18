@@ -127,7 +127,11 @@ Codex approval reasons are read only when visible in the linked terminal’s pro
 
 Hover over a title for the full directory and session ID. Reconnecting restores the saved character and its [XP](#xp).
 
-Codex lists unarchived local conversations for the current account. Claude Code lists local sessions recorded by this mod’s plugin. Resume is unavailable if the original directory is missing or the session is known to be running elsewhere.
+Codex lists unarchived local conversations for the current account. Claude Code lists every local conversation in `~/.claude/projects`, including ones started by hand in a terminal. Resume is unavailable if the original directory is missing or the session is known to be running elsewhere.
+
+### 🔁 Resume after a restart
+
+When Herdr or the computer starts again, the Codex and Claude Code sessions that were open are resumed in a new tab of their original Space. Only agents linked to a session are tracked, and an agent you close while Herdr is running is not reopened. Up to 8 sessions open within the last 7 days are resumed. Turn it off in **AI 관리 → 재시작 후 에이전트 자동 재개** (Resume agents after restart).
 
 <a id="characters"></a>
 ### Give each agent a character
@@ -192,7 +196,7 @@ If a title is missing or duplicated in the same directory, connect manually.
 | **＋** beside a Space | Launch an AI or saved character there. |
 | Terminal name | Focus it or preview a child terminal without a pane. |
 | Subagent name | Inspect recent public messages and tool activity. |
-| **정보** (Profile), or the portrait on a card | Open the agent's profile: its level and model weapon, the shells it is running now with their PIDs and run time (stop one from there), and the shell commands it ran last with whether they succeeded. |
+| **정보** (Profile), or the portrait on a card | Open the agent's profile: its level and model weapon, the shells it is running now with their PIDs and run time (stop one from there), and the shell commands it ran last with whether they succeeded. **작업한 파일** (Changed files) lists the files it created or edited, newest first, with **열기** (open in that tab’s Herdr editor), **복사** (copy path) and **Finder**/**탐색기** (Explorer). |
 
 <details>
 <summary><strong>Process controls and refresh intervals</strong></summary>

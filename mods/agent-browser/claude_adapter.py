@@ -307,30 +307,163 @@ def _messages(path, session, agent, head=False, metadata=None):
                     yield 'tool', name
 
 
+def _config_dir():
+    return Path(os.environ.get('CLAUDE_CONFIG_DIR') or '~/.claude').expanduser()
+
+
+def _alive(pid, started=None):
+    """Whether pid is running, and when Claude Code noted its start, is still that process."""
+    if os.name == 'nt':
+        from processes import windows_start
+        return windows_start(pid) is not None
+    try:
+        os.kill(pid, 0)
+    except ProcessLookupError:
+        return False
+    except PermissionError:
+        pass
+    # Claude Code notes the start as `ps -o lstart` prints it in UTC. Any other form isn't compared.
+    if not isinstance(started, str) or not re.fullmatch(r'[A-Z][a-z]{2} [A-Z][a-z]{2} +\d+ [\d:]{8} \d{4}', started.strip()):
+        return True
+    # A file left by a crash or a reboot can name a pid that now belongs to something else.
+    import subprocess
+    try:
+        found = subprocess.run(['ps', '-o', 'lstart=', '-p', str(pid)], capture_output=True, text=True,
+                               timeout=3, env={**os.environ, 'LC_ALL': 'C', 'TZ': 'UTC'}).stdout
+    except (OSError, subprocess.SubprocessError):
+        return True
+    return ' '.join(found.split()) == ' '.join(started.split())
+
+
+def running_sessions():
+    """Sessions a live Claude Code process reports in its own registry, mapped to its pid."""
+    running = {}
+    try:
+        files = list((_config_dir() / 'sessions').glob('*.json'))
+    except OSError:
+        return running
+    for path in files:
+        try:
+            with path.open(encoding='utf-8') as stream:
+                data = json.load(stream)
+            pid, session = data.get('pid'), _id(data.get('sessionId'))
+            if (type(pid) is int and pid > 0 and path.stem == str(pid) and session
+                    and _alive(pid, data.get('procStart'))):
+                running[session] = pid
+        except (OSError, ValueError, AttributeError):
+            continue
+    return running
+
+
+def _title(path):
+    """The session's title: the newest one a person gave, else the newest automatic one."""
+    titles = {}
+    try:
+        with path.open('rb') as stream:
+            size = stream.seek(0, os.SEEK_END)
+            stream.seek(0)
+            data = stream.read(65536)
+            if size > 65536:
+                # Claude Code renames a session as it goes: the newest title is near the end.
+                stream.seek(max(65536, size - 262144))
+                data += b'\n' + stream.read()
+    except OSError:
+        return None
+    for line in data.splitlines():
+        if b'"ai-title"' not in line and b'"custom-title"' not in line:
+            continue
+        try:
+            row = json.loads(line)
+        except (ValueError, RecursionError):
+            continue
+        if isinstance(row, dict) and row.get('type') in ('custom-title', 'ai-title'):
+            value = row.get('customTitle') if row['type'] == 'custom-title' else row.get('aiTitle')
+            if isinstance(value, str) and value.strip():
+                titles[row['type']] = value
+    # Claude Code keeps naming the session after a /rename: the name a person gave wins.
+    return titles.get('custom-title') or titles.get('ai-title')
+
+
+def _transcript_files():
+    """Every parent transcript Claude Code keeps, newest first, with or without this mod's hooks."""
+    from session_history import SESSION_ID
+    found = {}
+    try:
+        projects = [p for p in (_config_dir() / 'projects').iterdir() if p.is_dir() and not p.is_symlink()]
+    except OSError:
+        projects = []
+    for project in projects:
+        try:
+            for path in project.glob('*.jsonl'):
+                if SESSION_ID.fullmatch(path.stem) and not path.is_symlink() and path.is_file():
+                    found[path.stem] = path
+        except OSError:
+            continue
+    # Sessions recorded by the hooks under another CLAUDE_CONFIG_DIR are still listed.
+    for path in _state_path('').parent.glob('*.json'):
+        if path.stem in found or not SESSION_ID.fullmatch(path.stem) or path.is_symlink():
+            continue
+        try:
+            project = Path(_read_state(path)['project'])
+            transcript = project / (path.stem + '.jsonl')
+            if (project.is_absolute() and project.parent.name == 'projects' and not project.is_symlink()
+                    and transcript.is_file() and not transcript.is_symlink()):
+                found[path.stem] = transcript
+        except (ValueError, OSError, KeyError, TypeError):
+            continue
+    files = []
+    for session, path in found.items():
+        try:
+            files.append((path.stat().st_mtime, session, path))
+        except OSError:
+            continue
+    files.sort(reverse=True)
+    return files
+
+
+def session_cwd(session):
+    """The folder a session was started in, which `claude --resume` needs to find it,
+    and whether a live Claude Code process already holds the session."""
+    if not _id(session):
+        raise ValueError('세션 ID가 올바르지 않습니다.')
+    project = _find_project(_read_state(_state_path(session)), session)
+    if not project:
+        raise ValueError('Claude Code 세션 기록을 찾을 수 없습니다.')
+    meta = {}
+    for role, _ in _messages(project / (session + '.jsonl'), session, None, True, meta):
+        if role == 'user' and isinstance(meta.get('cwd'), str) and os.path.isabs(meta['cwd']):
+            return {'cwd': meta['cwd'] if os.path.isdir(meta['cwd']) else None,
+                    'active': session in running_sessions()}
+    return {'cwd': None, 'active': session in running_sessions()}
+
+
 def history(cursor):
-    """Browse only parents registered by this mod's Claude plugin."""
-    from session_history import PAGE_SIZE, SESSION_ID, entry
+    """Browse Claude Code's parent sessions, including ones started by hand outside this mod."""
+    from session_history import PAGE_SIZE, entry
     offset = int(cursor or '0')
     if offset < 0:
         raise ValueError('잘못된 페이지입니다.')
-    files = []
-    for path in _state_path('').parent.glob('*.json'):
-        if SESSION_ID.fullmatch(path.stem) and not path.is_symlink() and path.is_file():
-            files.append((path.stat().st_mtime, path))
-    files.sort(reverse=True)
+    files = _transcript_files()
+    running = running_sessions()
     sessions = []
-    for _, path in files[offset:offset + PAGE_SIZE]:
+    for updated, session, transcript in files[offset:offset + PAGE_SIZE]:
         try:
-            project = Path(_read_state(path)['project'])
-            if not project.is_absolute() or project.parent.name != 'projects' or project.is_symlink():
-                continue
-            transcript = project / (path.stem + '.jsonl')
             meta = {}
-            prompt = next((body for role, body in _messages(transcript, path.stem, None, True, meta)
-                           if role == 'user'), '')
+            # Slash commands and their output come first in the transcript, before the real request.
+            # The folder and branch are the first prompt's: where the session started, where it resumes.
+            first, prompt = None, ''
+            for role, body in _messages(transcript, session, None, True, meta):
+                if role != 'user':
+                    continue
+                if first is None:
+                    first, prompt = dict(meta), body
+                if not body.startswith('<'):
+                    prompt = body
+                    break
             if not prompt:
                 continue
-            row = entry(path.stem, meta.get('cwd'), transcript.stat().st_mtime, prompt, meta.get('branch'))
+            row = entry(session, first.get('cwd'), updated, prompt, first.get('branch'),
+                        title=_title(transcript), active=session in running)
             if row:
                 sessions.append(row)
         except (ValueError, OSError, KeyError, TypeError):

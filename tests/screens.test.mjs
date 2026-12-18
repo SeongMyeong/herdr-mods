@@ -232,6 +232,34 @@ test("the profile window shows the agent's character, weapon, running shells and
   assert.equal(state.calls.at(-1)[1].props.local, false);
 });
 
+test("the profile window lists the files the agent changed and opens one in its tab's editor", async t => {
+  state.shared = {}; state.calls = [];
+  state.spaces = [{id:"local", name:"Project"}];
+  state.agents = [{address:"t3", space:"local", app:"claude"}];
+  state.panes = [{pane:"p3", tab:"tab-1", terminal:"t3"}];
+  state.terminals = [{address:"t3", state:"live"}];
+  const now = new Date().toISOString();
+  state.exec = (_cmd, args) => args[1] === "agent-profile" ? {code:0, stdout:JSON.stringify({processes:[], commands:[], errors:{},
+    files:[{path:"/work/app/src/new.ts", name:"new.ts", folder:"/work/app/src", action:"update", created:true, edits:2, at:now, exists:true},
+      {path:"/work/app/old.md", name:"old.md", folder:"/work/app", action:"delete", created:false, edits:1, at:now, exists:false}]})} :
+    {code:0, stdout:"{}"};
+  t.after(() => { delete state.exec; state.panes = []; });
+  const dialog = view({mode:"profile", address:"t3", program:"claude", adapter:"claude", session:"s-1", local:true, hero:{}});
+  dialog.poll(cx); await Promise.all(jobs.splice(0));
+  const shown = texts(dialog.render()).join(" | ");
+  assert.ok(shown.includes("작업한 파일") && shown.includes("new.ts") && shown.includes("old.md"), shown);
+  const ids = elements(dialog.render()).map(el => el.identifier);
+  assert.ok(ids.includes("file-open-0") && !ids.includes("file-open-1"), "a deleted file can't be opened");
+  let copied = "";
+  part(dialog,"file-copy-1").click({}, {...cx, write_to_clipboard(text) { copied = text; }});
+  assert.equal(copied, "/work/app/old.md");
+  click(dialog,"file-open-0");
+  assert.deepEqual(state.shared["file-editor.open"].path, "/work/app/src/new.ts");
+  assert.equal(state.shared["file-editor.open"].tab, "tab-1");
+  assert.deepEqual(state.calls.find(c => c[0] === "pane.split"),
+    ["pane.split", {pane:"p3", direction:"right", mod:"file-editor", props:{tab:"tab-1"}}]);
+});
+
 const part = (screen,id) => elements(screen.render()).find(el => el.identifier === id);
 const cards = screen => elements(screen.render()).map(el => el.identifier).filter(id => id?.startsWith("card-"));
 function partyFixture() {

@@ -37,23 +37,66 @@ class HistoryTests(unittest.TestCase):
         self.assertIn("Audit",item["prompt"])
         self.assertNotIn("PRIVATE",str(result))
 
-    def test_claude_history_requires_a_registered_session_and_matching_user_record(self):
-        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"HERDR_APP_HOME":tmp}):
+    def test_claude_history_lists_sessions_started_with_or_without_the_plugin(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"HERDR_APP_HOME":tmp,
+                                                                          "CLAUDE_CONFIG_DIR":tmp}):
             project = Path(tmp) / "projects" / "project"
             project.mkdir(parents=True)
             path = project / (SESSION+".jsonl")
             def row(session=SESSION, prompt="Write docs", **flags):
                 return json.dumps(dict(sessionId=session,cwd=tmp,gitBranch="main",type="user",
                     message={"role":"user","content":prompt},**flags))+"\n"
-            path.write_text(row("other","PRIVATE")+row(prompt="PRIVATE",isSidechain=True)+row())
-            self.assertEqual(bridge.history("claude")["sessions"],[])
-            claude_adapter.record(dict(session_id=SESSION,transcript_path=str(path),hook_event_name="SessionStart"))
+            title = json.dumps({"type":"ai-title","aiTitle":"Docs pass","sessionId":SESSION})+"\n"
+            later = json.dumps(dict(sessionId=SESSION,cwd=os.path.join(tmp,"sub"),gitBranch="later",type="user",
+                message={"role":"user","content":"Next step"}))+"\n"
+            path.write_text(row("other","PRIVATE")+row(prompt="PRIVATE",isSidechain=True)+
+                            row(prompt="<command-name>/model</command-name>")+row()+title+later)
+            (project / "notes.jsonl").write_text(row())
+            # Started by hand: no hook ever ran, the transcript alone is enough.
             result = bridge.history("claude")
             self.assertEqual(len(result["sessions"]),1)
-            self.assertEqual(result["sessions"][0]["prompt"],"Write docs")
-            self.assertEqual(result["sessions"][0]["cwd"],tmp)
+            item = result["sessions"][0]
+            self.assertEqual((item["prompt"],item["title"],item["cwd"],item["active"]),
+                             ("Write docs","Docs pass",tmp,False))
             self.assertNotIn("PRIVATE",str(result))
+            self.assertEqual(item["branch"],"main")
+            self.assertEqual(claude_adapter.session_cwd(SESSION),{"cwd":tmp,"active":False})
+            # A name a person gave wins over the automatic titles Claude Code keeps writing after it.
+            custom = json.dumps({"type":"custom-title","customTitle":"My docs","sessionId":SESSION})+"\n"
+            with path.open("a") as stream:
+                stream.write(custom+title.replace("Docs pass","Docs pass 2"))
+            self.assertEqual(bridge.history("claude")["sessions"][0]["title"],"My docs")
+            # A live Claude Code process holding the session marks it as running elsewhere.
+            sessions = Path(tmp) / "sessions"
+            sessions.mkdir()
+            record = sessions / ("%d.json" % os.getpid())
+            record.write_text(json.dumps({"pid":os.getpid(),"sessionId":SESSION}))
+            self.assertTrue(bridge.history("claude")["sessions"][0]["active"])
+            self.assertTrue(claude_adapter.session_cwd(SESSION)["active"])
+            if os.name != "nt":
+                # Left behind by a crash: the pid now belongs to a process that started at another time.
+                record.write_text(json.dumps({"pid":os.getpid(),"sessionId":SESSION,"procStart":"Mon Jan  1 00:00:00 2001"}))
+                self.assertFalse(bridge.history("claude")["sessions"][0]["active"])
             path.unlink()
             self.assertEqual(bridge.history("claude")["sessions"],[])
             with self.assertRaises(ValueError):
+                claude_adapter.session_cwd(SESSION)
+            with self.assertRaises(ValueError):
                 bridge.history("external")
+
+
+class AppStartTests(unittest.TestCase):
+    def test_app_start_names_the_nearest_herdr_ancestor_and_its_start(self):
+        import processes
+        me, parent = os.getpid(), os.getppid()
+        table = {parent: processes.Process(parent, 7, parent, 0, "Fri Dec 18 17:02:16 2026", "/bin/zsh"),
+                 7: processes.Process(7, 1, 7, 0, "Fri Dec 18 17:02:10 2026", "/Applications/Herdr.app/Contents/MacOS/Herdr"),
+                 1: processes.Process(1, 0, 1, 0, "Thu Dec 17 09:00:00 2026", "/sbin/launchd")}
+        with patch.object(processes, "process_table", return_value=table):
+            self.assertEqual(bridge.app_start(), {"id": "7:Fri Dec 18 17:02:10 2026"})
+        with tempfile.TemporaryDirectory() as tmp, patch.dict(os.environ, {"HERDR_APP_HOME": tmp}), \
+                patch.object(processes, "process_table", return_value={parent: table[parent]}):
+            self.assertEqual(bridge.app_start(), {"id": None})
+            sock = Path(tmp) / "herdr-app.sock"
+            sock.write_text("")
+            self.assertEqual(bridge.app_start(), {"id": "sock:%d" % sock.stat().st_mtime_ns})

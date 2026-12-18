@@ -9,6 +9,7 @@ import { ProfileView } from "./profile.js";
 import { book, character, collection, observe, sessionKey } from "./characters.js";
 import { badge, openProfile, party, weaponTag } from "./party.js";
 import { weaponOf } from "./weapons.js";
+import { Restorer } from "./restore.js";
 
 const treeKey = "agent-browser.tree.v1";
 const keyOf = (row, detail = "") => JSON.stringify([row.address, row.session, row.profile.id,
@@ -68,6 +69,7 @@ export default class AgentBrowser extends View {
       return;
     }
     if (!checking()) {
+      if (!this.p.mode) this.restorer = new Restorer();
       cx.timer.after(100, cx => this.poll(cx));
       cx.timer.every(4000, cx => this.poll(cx));
     }
@@ -149,7 +151,14 @@ export default class AgentBrowser extends View {
       if (!this.profile.selected) this.profile.update(cx);
       return;
     }
-    if (checking() || window()?.visible === false) return;
+    if (checking()) return;
+    // Keep remembering open agents while hidden, so one closed then isn't resumed later.
+    if (this.restorer) {
+      const roots = [];
+      for (const group of groups()) for (const row of group.roots) if (row.isAgent) roots.push({row,space:group.space});
+      this.restorer.track(roots,cx);
+    }
+    if (window()?.visible === false) return;
     const all = groups();
     if (!this.p.mode) {
       const seen = [];

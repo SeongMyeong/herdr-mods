@@ -2,6 +2,7 @@
 export const state = {spaces:[], agents:[], terminals:[], props:{}, shared:{}, calls:[], data:{nodes:[],detail:[]}};
 export const spaces = () => state.spaces, agents = () => state.agents, terminals = () => state.terminals;
 export const panes = () => state.panes || [];
+export const machines = () => state.machines ?? [{name:null,layout:"ready"}];
 export const focused = () => state.focused ?? null;
 export const layout = () => state.layout;
 export const notify = options => state.calls.push(["notify",options]);

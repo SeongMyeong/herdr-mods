@@ -2,6 +2,7 @@ import { div } from "gpui-kit";
 import { Input, InputState, v_flex } from "gpui-base";
 import { shared, setShared, theme, run, hc, appHome, spaces, terminals, pickFiles, exec } from "herdr";
 import { parseCommand } from "./model.js";
+import { autoResume, toggleAutoResume } from "./restore.js";
 import { profiles, storeKey, usageKey, open, close, button, hint, line, column, text, launchArgs, absolute, python } from "./controls.js";
 import { book, collection, newCharacter, portraits, portrait, saveCharacter } from "./characters.js";
 
@@ -154,6 +155,9 @@ export class Forms {
         const label = profiles().find(p => p.id === hero.profileId)?.name || "세션 전용";
         body.child(heroRow("edit-character-",hero,label,() => open("character",{hero})));
       }
+      body.child(line().child(text("재시작 후 에이전트 자동 재개").flex_1())
+        .child(button("auto-resume",autoResume() ? "켜짐" : "꺼짐",toggleAutoResume)));
+      body.child(hint("Herdr나 컴퓨터를 다시 켜면 열려 있던 Codex와 Claude Code 세션을 원래 Space의 새 탭에서 이어갑니다. 직접 닫은 에이전트는 다시 열지 않습니다."));
       if (profiles().some(p => p.adapter === "codex")) {
         body.child(line().child(text("Codex 로컬 토큰 집계").flex_1())
           .child(button("local-usage",shared(usageKey) === true ? "켜짐" : "꺼짐",

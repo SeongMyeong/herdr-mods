@@ -161,7 +161,7 @@ export class HistoryView {
       "표시할 세션 기록이 없습니다.").py(10));
     panel.child(list);
     if (this.error) panel.child(hint(this.error).text_color(t.blocked));
-    const footer = line().child(hint((this.profile.adapter === "claude" ? "Herdr에 연결한 세션" : "로컬 세션")+
+    const footer = line().child(hint("로컬 세션"+
       "  ·  "+this.items.size+"개 중 "+matches+"개 표시").flex_1());
     if (this.searching) footer.child(button("history-stop","검색 중지",(_e,cx)=>{this.searching=false; cx.notify();}));
     else if (this.busy) footer.child(hint("불러오는 중…"));

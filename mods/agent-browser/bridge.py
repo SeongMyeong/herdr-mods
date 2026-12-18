@@ -167,6 +167,26 @@ def sync_claude(addresses):
     return sorted(changed)
 
 
+def app_start():
+    """Which run of Herdr this helper serves: the nearest Herdr ancestor and its start time.
+    It changes when Herdr or its core restarts, never when a mod or layout reloads."""
+    import processes
+    table = processes.process_table()
+    pid, seen = os.getppid(), set()
+    while pid and pid not in seen and pid in table:
+        seen.add(pid)
+        proc = table[pid]
+        if proc.executable.startswith('herdr'):
+            return {'id': '%d:%s' % (pid, proc.started)}
+        pid = proc.parent
+    # Herdr creates its socket when it starts: its age names the run when no ancestor does.
+    try:
+        sock = Path(os.environ.get('HERDR_APP_HOME') or HERE.parents[2]) / 'herdr-app.sock'
+        return {'id': 'sock:%d' % sock.stat().st_mtime_ns}
+    except OSError:
+        return {'id': None}
+
+
 def process_action(address, program, stop=None):
     import processes
     if not re.fullmatch(r't[0-9a-z]+', address) or not program:
@@ -312,6 +332,13 @@ def main(args):
         print(compact(snapshot(args[0], args[1], args[2] or None, args[3], usage)))
     elif action == 'history':
         print(compact(history(*args)))
+    elif action == 'app-start':
+        print(compact(app_start()))
+    elif action == 'session-cwd':
+        if args[0] != 'claude':
+            raise ValueError('세션 폴더를 찾을 수 없는 어댑터입니다.')
+        import claude_adapter
+        print(compact(claude_adapter.session_cwd(args[1])))
     elif action == 'sync-codex':
         import codex_adapter
         print(compact(sync_codex(args[1:], codex_adapter.live_sessions(args[0]))))
