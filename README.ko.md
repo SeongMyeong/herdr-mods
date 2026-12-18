@@ -12,12 +12,14 @@
 
 <sub>Herdr에서 예시 데이터로 촬영한 화면입니다. 비교하기 쉽도록 두 캐릭터의 미리보기와 세션 기록 창을 나란히 배치했습니다.</sub>
 
-[Herdr](https://github.com/herdrdev/herdr-app)에서 쓸 수 있는 두 가지 모드입니다. 필요한 기능만 골라 설치하고 나중에 같은 설치기로 [다른 기능을 추가](#update)할 수 있습니다.
+[Herdr](https://github.com/herdrdev/herdr-app)에서 쓸 수 있는 네 가지 모드입니다. 필요한 기능만 골라 설치하고 나중에 같은 설치기로 [다른 기능을 추가](#update)할 수 있습니다.
 
 | 입력 | 설치할 기능 | 달라지는 부분 |
 |:---:|---|---|
 | **1** | [Agent Browser](#browser) | 에이전트와 서브에이전트의 작업 상태, 캐릭터별 토큰 사용량, 세션 기록을 보여줍니다. |
 | **2** | [File Path](#file-location) | 열린 파일의 경로를 확인하고 Files나 Finder, 파일 탐색기에서 찾을 수 있습니다. |
+| **3** | [Run Configurations](#run-configs) | 서버 실행 구성을 저장하고 JDK와 Node 버전, 프로필을 지정해 실행하거나 디버그합니다. |
+| **4** | [DB Browser](#db-browser) | MySQL, MariaDB, PostgreSQL, Oracle, SQLite에 접속해 테이블을 보고 고치고 SQL을 실행합니다. |
 | **0** | **전체 설치** | 현재 배포본에 들어 있는 모든 기능을 설치합니다. |
 
 <a id="install"></a>
@@ -238,6 +240,40 @@ Codex 연동은 현재 터미널에 보이는 경로를 사용합니다. **File 
 
 설치기는 호환되는 기본 패널을 복제해 `agent-browser-pane` 또는 `agent-browser-sheet-pane`, `agent-browser-files`를 만듭니다. 원본 패널은 그대로 유지됩니다. Herdr 업데이트로 구조가 달라져 복제할 수 없는 패널은 기존 동작을 유지합니다.
 
+<a id="run-configs"></a>
+## Run Configurations · 서버 실행 구성 저장하고 실행하기
+
+명령 팔레트에서 **실행 구성 열기**를 고르면 창이 열립니다. 사이드 패널이 있는 레이아웃에서는 패널 탭으로도 들어가며, 창의 **패널에 고정**을 누르면 그 탭으로 옮겨 갑니다.
+
+| 할 일 | 방법 |
+| --- | --- |
+| 구성 만들기 | **+ 추가**를 누르고 종류를 고릅니다. 셸 명령, Gradle, Maven, Java(JAR 또는 메인 클래스), Node 스크립트, npm 스크립트, 여러 구성을 한 번에 띄우는 묶음이 있습니다. |
+| 프로젝트에서 가져오기 | **감지**를 누르면 현재 Space 폴더와 바로 아래 폴더의 `package.json` 스크립트, Gradle과 Maven의 Spring Boot·Quarkus 작업을 찾아 줍니다. **추가**를 누르면 `.nvmrc`나 `.java-version`에 맞는 설치 버전이 함께 지정됩니다. |
+| 런타임 버전 고르기 | JDK는 `JAVA_HOME`, SDKMAN, IntelliJ(`~/.jdks`), asdf, mise, Homebrew와 시스템 설치 위치에서, Node는 nvm, Volta, fnm, asdf, mise에서 찾은 목록 중에 고릅니다. 고르지 않으면 셸의 기본 버전을 씁니다. |
+| 프로필과 환경 변수 | 프로필은 Java 계열에서 `SPRING_PROFILES_ACTIVE`, Node 계열에서 `NODE_ENV`가 됩니다. 환경 변수는 `KEY=값`을 한 줄에 하나씩 적거나 `.env` 파일을 지정합니다. 둘이 겹치면 직접 적은 값을 씁니다. |
+| 실행과 디버그 | ▶는 실행, 🐞는 디버그입니다. 디버그는 JVM을 5005 포트에서 붙을 수 있게 열고 Node에는 `--inspect`를 붙입니다. 셸 구성은 따로 적어 둔 디버그 명령을 씁니다. |
+
+실행한 프로세스는 Herdr 터미널로 뜨므로 창을 닫아도 계속 돌고, 아래쪽에서 선택한 구성의 최근 출력을 볼 수 있습니다. 구성은 Herdr 앱 홈의 `run-configs.json`에 저장합니다. 이전에 `name`, `cwd`, `command`만 적어 둔 항목은 셸 구성으로 그대로 읽습니다. Python 3이 필요합니다.
+
+<a id="db-browser"></a>
+## DB Browser · 데이터베이스 접속과 쿼리
+
+명령 팔레트에서 **DB 브라우저 열기**를 고릅니다. **+ 새 연결**에서 종류를 고르고 호스트, 포트, 사용자, 데이터베이스를 적습니다. SQLite는 파일만 고르면 됩니다. IntelliJ를 쓰는 프로젝트라면 `.idea/dataSources.xml`에 있는 연결을 **IntelliJ에서 가져오기**로 한 번에 가져올 수 있습니다.
+
+| 데이터베이스 | 필요한 프로그램 |
+| --- | --- |
+| MySQL, MariaDB | `mysql` 또는 `mariadb` 명령줄 클라이언트 |
+| PostgreSQL | `psql` |
+| Oracle | `sqlplus` 또는 SQLcl(`sql`) |
+| SQLite | 없음. Python에 들어 있습니다. |
+
+- 왼쪽 트리에서 연결, 스키마, 테이블 순으로 펼치고 테이블을 누르면 200행씩 보여 줍니다.
+- 기본 키가 있는 테이블은 셀을 두 번 눌러 고칠 수 있습니다. 수정, 삭제, 행 추가는 표시만 해 두었다가 **적용**을 누를 때 한 트랜잭션으로 보냅니다. 하나라도 실패하면 모두 취소됩니다.
+- **콘솔** 탭에서 SQL을 적고 <kbd>⌘</kbd><kbd>Enter</kbd> 또는 <kbd>Ctrl</kbd><kbd>Enter</kbd>로 실행합니다. 결과는 5,000행까지 표시합니다.
+- 비밀번호는 연결할 때 묻고, 연결에 성공하면 macOS 키체인, Windows 사용자 계정 암호화(DPAPI), Linux `secret-tool` 중 하나에 보관합니다. 연결 목록 파일에는 넣지 않으며 명령 인수로도 넘기지 않습니다. `secret-tool`이 없는 Linux에서는 Herdr를 다시 열 때마다 묻습니다.
+
+Oracle 연결과 Windows에서의 동작은 자동 테스트로만 확인했습니다. 실제 서버에서 문제가 보이면 이슈로 알려 주세요.
+
 <a id="troubleshooting"></a>
 ## 문제 해결
 
@@ -302,7 +338,7 @@ Codex는 기본으로 등록됩니다. 다른 AI는 **AI 관리 → ＋ AI 추�
 
 1. 기능별 파일을 `mods/<기능 ID>/`에 둡니다. 예를 들어 시계를 추가한다면 `mods/clock/`을 만듭니다.
 2. `install.py`의 `add_browser`와 `add_file_locations`처럼 레이아웃에 기능을 연결하는 함수를 만듭니다. `update`가 참일 때만 설치 대상 파일을 `files`에 담으세요. 다른 기능을 설치할 때도 기존 레이아웃 연결은 유지해야 합니다.
-3. `FEATURES` 마지막에 `"clock": Feature("Clock", "시계", ("clock",), add_clock)`을 추가합니다. 등록 순서대로 번호가 붙어 3번과 전체 설치에 자동으로 포함됩니다. 기존 번호와 설치 기록을 유지하도록 순서와 ID를 보존하세요.
+3. `FEATURES` 마지막에 `"clock": Feature("Clock", "시계", ("clock",), add_clock)`을 추가합니다. 등록 순서대로 번호가 붙어 5번과 전체 설치에 자동으로 포함됩니다. 기존 번호와 설치 기록을 유지하도록 순서와 ID를 보존하세요.
 4. 각 언어별 README의 선택 표와 설치 테스트를 갱신하세요. 배포 스크립트는 `mods/` 아래의 Python, JS, JSON, SVG 파일을 포함합니다. 다른 형식의 리소스가 필요하면 `scripts/package.py`에도 등록하세요.
 
 ```sh

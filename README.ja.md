@@ -10,12 +10,14 @@
 
 *ルナは決済処理を確認中で、ミルはボタンの色について質問しています。ミルをクリックすると `design-kit` で返答できます。右の履歴からはノヴァのリリースノート作成を再開できます。画面例では比較のために2枚のプレビューと履歴を並べています。*
 
-[Herdr](https://github.com/herdrdev/herdr-app) 向けのコミュニティ製 Mod です。両方を同じレイアウトで使うことも、必要な機能だけを選んで[後からもう一方を追加](#update)することもできます。
+[Herdr](https://github.com/herdrdev/herdr-app) 向けのコミュニティ製 Mod です。すべてを同じレイアウトで使うことも、必要な機能だけを選んで[後から追加](#update)することもできます。
 
 | 番号 | 機能 | できること |
 |:---:|---|---|
 | **1** | [Agent Browser](#browser) | エージェントとサブエージェントの進捗確認、トークン使用量の集計、アバターの変更、セッション履歴の検索 |
 | **2** | [File Path](#file-location) | 生成したファイルを Herdr の Files で表示、絶対パスをコピー、Finder やエクスプローラーで選択 |
+| **3** | [Run Configurations](#run-configs) | サーバーの起動方法を保存し、JDK や Node のバージョンとプロファイルを指定して実行、デバッグ |
+| **4** | [DB Browser](#db-browser) | MySQL、MariaDB、PostgreSQL、Oracle、SQLite に接続し、テーブルの閲覧と編集、SQL の実行 |
 | **0** | すべて | 今回の配布版に含まれる機能をすべてインストール |
 
 <a id="install"></a>
@@ -199,6 +201,40 @@ Codex からパスを取得できるのは **File path** の表示中のみで�
 
 File Path は対応するパネルを `agent-browser-pane` または `agent-browser-sheet-pane` と `agent-browser-files` に複製します。Herdr の更新で構造が変わり、連携できないパネルは元のまま残ります。
 
+<a id="run-configs"></a>
+## Run Configurations でサーバーの起動方法を保存する
+
+コマンドパレットで **실행 구성 열기**(実行構成を開く)を選びます。サイドパネルのあるレイアウトではパネルのタブにもなり、ウィンドウの **패널에 고정** を押すとそのタブに移ります。画面の表示は韓国語です。
+
+| やりたいこと | 操作 |
+| --- | --- |
+| 構成を作る | **+ 추가**(追加)を押して種類を選びます。シェルコマンド、Gradle、Maven、Java(JAR またはメインクラス)、Node スクリプト、npm スクリプト、複数の構成をまとめて起動するグループがあります。 |
+| プロジェクトから取り込む | **감지**(検出)を押すと、Space のフォルダとその直下のフォルダから `package.json` のスクリプトと、Gradle、Maven の Spring Boot、Quarkus タスクを探します。**추가**(追加)を押すと、`.nvmrc` や `.java-version` に合うインストール済みのバージョンも指定されます。 |
+| ランタイムのバージョンを選ぶ | JDK は `JAVA_HOME`、SDKMAN、IntelliJ(`~/.jdks`)、asdf、mise、Homebrew、システムの場所から、Node は nvm、Volta、fnm、asdf、mise から探します。選ばなければシェルの既定のバージョンを使います。 |
+| プロファイルと環境変数 | プロファイルは Java 系では `SPRING_PROFILES_ACTIVE`、Node 系では `NODE_ENV` になります。環境変数は `KEY=値` を 1 行に 1 つ書くか、`.env` ファイルを指定します。重なった場合は直接書いた値を使います。 |
+| 実行とデバッグ | ▶ は実行、🐞 はデバッグです。デバッグでは JVM をポート 5005 で待ち受けさせ、Node には `--inspect` を付けます。シェル構成では保存しておいたデバッグ用コマンドを使います。 |
+
+起動したプロセスは Herdr のターミナルなので、ウィンドウを閉じても動き続けます。下半分には選んだ構成の最近の出力が表示されます。構成は Herdr アプリホームの `run-configs.json` に保存します。`name`、`cwd`、`command` だけの古い項目はシェル構成として読み込みます。Python 3 が必要です。
+
+<a id="db-browser"></a>
+## DB Browser でデータベースに接続する
+
+コマンドパレットで **DB 브라우저 열기**(DB ブラウザを開く)を選びます。**+ 새 연결**(新しい接続)で種類、ホスト、ポート、ユーザー、データベースを入力します。SQLite はファイルを選ぶだけです。IntelliJ を使うプロジェクトでは `.idea/dataSources.xml` の接続を **IntelliJ에서 가져오기** で取り込めます。
+
+| データベース | 必要なプログラム |
+| --- | --- |
+| MySQL、MariaDB | コマンドラインクライアントの `mysql` または `mariadb` |
+| PostgreSQL | `psql` |
+| Oracle | `sqlplus` または SQLcl(`sql`) |
+| SQLite | 不要です。Python に含まれています。 |
+
+- ツリーで接続、スキーマ、テーブルの順に開きます。テーブルは 200 行ずつ表示します。
+- 主キーのあるテーブルでは、セルをダブルクリックして編集できます。編集、削除、行の追加は印を付けるだけで、**적용**(適用)を押したときに 1 つのトランザクションとして送ります。1 つでも失敗するとすべて取り消されます。
+- **콘솔**(コンソール)タブで SQL を書き、<kbd>⌘</kbd><kbd>Enter</kbd> または <kbd>Ctrl</kbd><kbd>Enter</kbd> で実行します。結果は 5,000 行まで表示します。
+- パスワードは接続するときに尋ねます。接続に成功すると、macOS のキーチェーン、Windows アカウント用に暗号化したファイル(DPAPI)、Linux の `secret-tool` のいずれかに保存します。接続一覧のファイルには書かず、コマンドの引数としても渡しません。`secret-tool` のない Linux では、Herdr を開き直すたびに尋ねます。
+
+Oracle への接続と Windows での動作は、自動テストでのみ確認しています。実際のサーバーで動作が違う場合は Issue でお知らせください。
+
 <a id="troubleshooting"></a>
 ## よくある質問
 
@@ -263,7 +299,7 @@ Codex は登録済みです。ほかのツールは **AI 관리 → ＋ AI 추�
 
 1. `mods/clock/` などの `mods/<feature-id>/` にファイルを配置します。
 2. `install.py` の `add_browser` と `add_file_locations` を参考にレイアウトと連携させます。`update` が真のときだけ `files` にファイルを追加し、他の機能の更新中もレイアウトとの連携を維持します。
-3. `FEATURES` の末尾に `"clock": Feature("Clock", "Clock display", ("clock",), add_clock)` を追加します。既存の ID と番号は維持され、新しい機能は3番と全機能の選択肢に入ります。
+3. `FEATURES` の末尾に `"clock": Feature("Clock", "Clock display", ("clock",), add_clock)` を追加します。既存の ID と番号は維持され、新しい機能は5番と全機能の選択肢に入ります。
 4. 各言語の README とインストーラーのテストを更新します。`mods/` 配下の Python、JS、JSON、SVG は自動で同梱されます。他の形式は `scripts/package.py` に追加します。
 
 ```sh

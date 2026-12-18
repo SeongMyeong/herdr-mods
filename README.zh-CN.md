@@ -10,12 +10,14 @@
 
 *Luna 正在检查结账流程，Miru 在等你选定按钮颜色。点击 Miru 就能在 `design-kit` 中回复。你也可以从右侧的历史记录中恢复 Nova 的会话，继续撰写版本说明。示例图将两张悬浮卡片和历史记录窗口并排展示。*
 
-这里有两个为 [Herdr](https://github.com/herdrdev/herdr-app) 开发的社区扩展。可以在同一个布局中一起使用，也可以先安装一个，[以后再添加另一个](#update)。
+这里有四个为 [Herdr](https://github.com/herdrdev/herdr-app) 开发的社区扩展。可以在同一个布局中一起使用，也可以先安装一部分，[以后再添加其他的](#update)。
 
 | 编号 | 功能 | 用途 |
 |:---:|---|---|
 | **1** | [Agent Browser](#browser) | 监控智能体和子智能体的进度，统计 Token 用量，自定义头像，搜索历史会话。 |
 | **2** | [File Path](#file-location) | 在 Herdr 的 Files 中定位生成的文件，复制绝对路径，或在 Finder、文件资源管理器中选中文件。 |
+| **3** | [Run Configurations](#run-configs) | 保存各个服务的启动方式，指定 JDK 或 Node 版本和 Profile，然后运行或调试。 |
+| **4** | [DB Browser](#db-browser) | 连接 MySQL、MariaDB、PostgreSQL、Oracle 或 SQLite，查看和修改表数据，执行 SQL。 |
 | **0** | 全部安装 | 安装当前版本包含的所有功能。 |
 
 <a id="install"></a>
@@ -199,6 +201,40 @@ Herdr 窗口可见时，扩展大约每 4 秒轮询一次已关联的本地会�
 
 File Path 会将兼容的面板复制为 `agent-browser-pane` 或 `agent-browser-sheet-pane`，以及 `agent-browser-files`。如果 Herdr 更新后面板结构发生变化，安装程序会保留无法集成的原始面板。
 
+<a id="run-configs"></a>
+## 用 Run Configurations 保存并启动服务
+
+在命令面板中选择 **실행 구성 열기**（打开运行配置）。如果布局带有侧边面板，它也会成为面板中的一个标签页，点击窗口里的 **패널에 고정** 即可切换到该标签页。界面文字为韩语。
+
+| 要做的事 | 操作 |
+| --- | --- |
+| 新建配置 | 点击 **+ 추가**（添加）并选择类型：Shell 命令、Gradle、Maven、Java（JAR 或主类）、Node 脚本、npm 脚本，或者一次启动多个配置的组合。 |
+| 从项目导入 | 点击 **감지**（检测），会在 Space 的文件夹及其下一层文件夹中查找 `package.json` 的脚本，以及 Gradle 和 Maven 的 Spring Boot、Quarkus 任务。点击 **추가**（添加）时，还会选中与 `.nvmrc` 或 `.java-version` 相符的已安装版本。 |
+| 选择运行时版本 | JDK 从 `JAVA_HOME`、SDKMAN、IntelliJ（`~/.jdks`）、asdf、mise、Homebrew 和系统安装位置查找，Node 从 nvm、Volta、fnm、asdf、mise 查找。不选择时使用 Shell 的默认版本。 |
+| 设置 Profile 和环境变量 | Profile 在 Java 类型中会成为 `SPRING_PROFILES_ACTIVE`，在 Node 类型中会成为 `NODE_ENV`。环境变量每行写一个 `KEY=值`，或者指定一个 `.env` 文件。两者重复时，以直接填写的值为准。 |
+| 运行和调试 | ▶ 是运行，🐞 是调试。调试时 JVM 会在 5005 端口等待调试器，Node 会加上 `--inspect`。Shell 配置使用你为它保存的调试命令。 |
+
+每次运行都是一个 Herdr 终端，所以关闭窗口后进程仍会继续，窗口下半部分显示所选配置的最近输出。配置保存在 Herdr 应用主目录的 `run-configs.json` 中。只有 `name`、`cwd`、`command` 的旧条目会按 Shell 配置读取。需要 Python 3。
+
+<a id="db-browser"></a>
+## 用 DB Browser 连接数据库并查询
+
+在命令面板中选择 **DB 브라우저 열기**（打开 DB 浏览器）。在 **+ 새 연결**（新建连接）中选择类型，填写主机、端口、用户和数据库。SQLite 只需选择文件。使用 IntelliJ 的项目可以用 **IntelliJ에서 가져오기** 导入 `.idea/dataSources.xml` 中的连接。
+
+| 数据库 | 需要的程序 |
+| --- | --- |
+| MySQL、MariaDB | 命令行客户端 `mysql` 或 `mariadb` |
+| PostgreSQL | `psql` |
+| Oracle | `sqlplus` 或 SQLcl（`sql`） |
+| SQLite | 不需要，Python 已自带。 |
+
+- 在树中依次展开连接、Schema 和表。表每次显示 200 行。
+- 有主键的表可以双击单元格修改。修改、删除和新增的行只是先做标记，点击 **적용**（应用）时才作为一个事务提交。只要有一条失败，就全部撤销。
+- 在 **콘솔**（控制台）标签页中编写 SQL，按 <kbd>⌘</kbd><kbd>Enter</kbd> 或 <kbd>Ctrl</kbd><kbd>Enter</kbd> 执行。结果最多显示 5,000 行。
+- 连接时会询问密码。连接成功后，密码保存在 macOS 钥匙串、为你的 Windows 账户加密的文件（DPAPI）或 Linux 的 `secret-tool` 中。密码不会写入连接列表，也不会作为命令行参数传递。在没有 `secret-tool` 的 Linux 上，每次重新打开 Herdr 都会再次询问。
+
+Oracle 连接和 Windows 上的运行只通过了自动测试。如果在真实服务器上表现不同，请提交 Issue。
+
 <a id="troubleshooting"></a>
 ## 常见问题
 
@@ -263,7 +299,7 @@ Codex 已默认注册。要添加其他工具，请打开 **AI 관리 → ＋ AI
 
 1. 将文件放在 `mods/<feature-id>/` 目录中，例如 `mods/clock/`。
 2. 参考 `install.py` 中的 `add_browser` 和 `add_file_locations`，将功能接入布局。仅在 `update` 为真时向 `files` 添加文件。更新其他功能时也要保留已有的布局连接。
-3. 在 `FEATURES` 末尾追加 `"clock": Feature("Clock", "Clock display", ("clock",), add_clock)`。现有 ID 和编号保持不变，新功能会成为第 3 项，并自动包含在全部安装选项中。
+3. 在 `FEATURES` 末尾追加 `"clock": Feature("Clock", "Clock display", ("clock",), add_clock)`。现有 ID 和编号保持不变，新功能会成为第 5 项，并自动包含在全部安装选项中。
 4. 更新各语言版本的 README 和安装程序测试。打包脚本会自动包含 `mods/` 下的 Python、JS、JSON 和 SVG 文件。如需其他格式，请在 `scripts/package.py` 中注册。
 
 ```sh

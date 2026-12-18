@@ -1,0 +1,3 @@
+{ "place": "none", "title": "Run Configurations", "focusable": true, "overlay": { "width": 560, "height": 640 },
+  "palette": [{ "title": "실행 구성 열기", "command": "mod.open", "args": { "name": "run-configs" }, "group": "Herdr Mods",
+    "words": "run debug configuration java gradle maven spring node npm pnpm jdk profile server 실행 디버그 서버 프로필" }] }

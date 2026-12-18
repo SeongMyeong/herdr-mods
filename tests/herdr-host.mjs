@@ -21,9 +21,20 @@ export const exec = async (...args) => {
   state.calls.push(args);
   return state.exec ? state.exec(...args) : {code:0, stdout:JSON.stringify(state.data)};
 };
-export const hc = async args => { state.calls.push(["hc",args]); return {code:0}; };
+export const hc = async args => { state.calls.push(["hc",args]); return state.hc ? state.hc(args) : {code:0}; };
+// Files the mods read and write. A write must name the text it replaces, as in Herdr.
+export const readTextFile = async path => state.files?.[path] ?? null;
+export const writeTextFile = async (path,text,expected) => {
+  state.files ??= {};
+  if ((state.files[path] ?? null) !== expected) throw new Error("stale snapshot");
+  state.files[path] = text;
+  state.calls.push(["write",path,text]);
+  return null;
+};
+export const home = () => state.userHome ?? "/home/me";
+export const pickFolder = async () => state.pickedFolder ?? null;
 export class View {}
-const fluent = new Set("p px py pl pr h w size size_full w_full flex_1 flex_none min_h max_h min_w max_w gap items_center overflow_y_scrollbar overflow_hidden text_size text_color text_center bg font_semibold cursor_pointer hover tooltip rounded truncate border_1 border_color border_t opacity loop".split(" "));
+const fluent = new Set("p px py pl pr h w size size_full w_full flex_1 flex_none min_h max_h min_w max_w gap items_center overflow_y_scrollbar overflow_hidden text_size text_color text_center bg font_semibold cursor_pointer hover tooltip rounded truncate border_1 border_color border_t opacity loop border_b_1 border_b_2 border_r_1 border_t_1 h_full justify_end justify_center overflow_x_scrollbar flex_wrap pt pb track_focus items_start".split(" "));
 function element() {
   const value = {items:[]};
   const self = new Proxy(value,{get(target,key) {
@@ -35,6 +46,9 @@ function element() {
     if (key === "children") return els => { value.items.push(...els); return self; };
     if (key === "id") return id => { value.identifier = id; return self; };
     if (key === "on_click") return fn => { value.click = fn; return self; };
+    if (key === "when") return (condition, fn) => { if (condition) fn(self); return self; };
+    if (key === "on_key_down") return fn => { value.keydown = fn; return self; };
+    if (key === "on_mouse_down") return (button, fn) => { (value.mouse ??= {})[button] = fn; return self; };
     if (fluent.has(key)) return () => self;
     return undefined;
   }});
@@ -44,5 +58,10 @@ export const v_flex = element, h_flex = element, div = element;
 export const HoverCard = {new: id => element().id(id)};
 export const svg = path => Object.assign(element(), {svgPath:path});
 export const image = path => Object.assign(element(), {imagePath:path});
-export const InputState = {new: ({value=""}) => ({value:()=>value, set(v) { value = v; }, on(){}, focus(){}})};
-export const Input = {new: element};
+const inputState = ({value="",placeholder=""} = {}) => {
+  const handlers = {};
+  return {value:()=>value, set(v) { value = v; }, set_value(v) { value = v; }, set_masked(on) { this.masked = on; },
+    on(event,fn) { handlers[event] = fn; }, emit(event,cx) { handlers[event]?.({},cx); }, focus(){}, placeholder};
+};
+export const InputState = {new: inputState}, TextareaState = {new: inputState};
+export const Input = {new: state => Object.assign(element(), {state})}, Textarea = {new: state => Object.assign(element(), {state})};

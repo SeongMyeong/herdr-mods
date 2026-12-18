@@ -10,12 +10,14 @@
 
 *Luna is checking the checkout flow. Miru needs a color choice. Click Miru to answer in `design-kit`, or resume Nova’s release notes from history. This example combines two hover cards and the history window.*
 
-Install either of these community mods for [Herdr](https://github.com/herdrdev/herdr-app), use both in one layout, or [add the other later](#update).
+Install any of these community mods for [Herdr](https://github.com/herdrdev/herdr-app), use them together in one layout, or [add more later](#update).
 
 | Menu | Feature | What it does |
 |:---:|---|---|
 | **1** | [Agent Browser](#browser) | Monitor agents and subagents, track token usage, customize avatars, and search session history. |
 | **2** | [File Path](#file-location) | Find a generated file in Herdr Files, copy its absolute path, or reveal it in Finder or File Explorer. |
+| **3** | [Run Configurations](#run-configs) | Save how each server starts, pin a JDK or Node version and a profile, then run or debug it. |
+| **4** | [DB Browser](#db-browser) | Connect to MySQL, MariaDB, PostgreSQL, Oracle or SQLite, browse and edit tables, and run SQL. |
 | **0** | Install all | Install every feature included in this version. |
 
 <a id="install"></a>
@@ -199,6 +201,40 @@ Codex exposes the path only while **File path** is visible. The **Herdr editor**
 
 File Path creates private copies of compatible panels under `agent-browser-pane` or `agent-browser-sheet-pane` and `agent-browser-files`. If a Herdr update changes a panel’s structure, the installer keeps the original panel where it cannot apply the integration.
 
+<a id="run-configs"></a>
+## Run Configurations · Save and start your servers
+
+Choose **실행 구성 열기** (Open Run Configurations) in the command palette. In a layout with a side panel the mod is also a panel tab, and **패널에 고정** in the window moves you to that tab. The interface is in Korean.
+
+| To do this | Do this |
+| --- | --- |
+| Create a configuration | Press **+ 추가** (Add) and pick a type: shell command, Gradle, Maven, Java (JAR or main class), Node script, npm script, or a compound that starts several configurations together. |
+| Import from the project | **감지** (Detect) lists `package.json` scripts and the Spring Boot and Quarkus tasks of Gradle and Maven in the Space's folder and the folders directly below it. **추가** (Add) also pins the installed version that matches `.nvmrc` or `.java-version`. |
+| Pick a runtime version | JDKs come from `JAVA_HOME`, SDKMAN, IntelliJ (`~/.jdks`), asdf, mise, Homebrew and the system locations. Node versions come from nvm, Volta, fnm, asdf and mise. With nothing picked, your shell's default is used. |
+| Set profiles and environment | Profiles become `SPRING_PROFILES_ACTIVE` for Java types and `NODE_ENV` for Node types. Write environment variables as one `KEY=value` per line, or name a `.env` file. A value you typed wins over the file. |
+| Run or debug | ▶ runs and 🐞 debugs. Debug opens the JVM for a debugger on port 5005 and adds `--inspect` for Node. A shell configuration uses the debug command you saved for it. |
+
+Each run is a Herdr terminal, so it keeps going after you close the window, and the lower half shows the recent output of the selected configuration. Configurations are saved in `run-configs.json` in the Herdr app home. Older entries with only `name`, `cwd` and `command` are read as shell configurations. Python 3 is required.
+
+<a id="db-browser"></a>
+## DB Browser · Connect and query
+
+Choose **DB 브라우저 열기** (Open DB Browser) in the command palette. **+ 새 연결** (New connection) asks for the engine, host, port, user and database. SQLite needs only a file. In a project that uses IntelliJ **IntelliJ에서 가져오기** imports the connections in `.idea/dataSources.xml`.
+
+| Database | Program you need |
+| --- | --- |
+| MySQL, MariaDB | The `mysql` or `mariadb` command-line client |
+| PostgreSQL | `psql` |
+| Oracle | `sqlplus` or SQLcl (`sql`) |
+| SQLite | Nothing. It is part of Python. |
+
+- Expand a connection, a schema and then a table in the tree. A table opens 200 rows at a time.
+- In a table with a primary key, double-click a cell to edit it. Edits, deletes and new rows are only marked until you press **적용** (Apply), which sends them as one transaction. If one statement fails, none is applied.
+- In the **콘솔** (Console) tab, write SQL and run it with <kbd>⌘</kbd><kbd>Enter</kbd> or <kbd>Ctrl</kbd><kbd>Enter</kbd>. Results show up to 5,000 rows.
+- The password is asked for when you connect. After a successful connection it is kept in the macOS Keychain, in a file encrypted for your Windows account (DPAPI), or with `secret-tool` on Linux. It is never written to the connection list or passed as a command argument. On Linux without `secret-tool` you are asked again each time Herdr restarts.
+
+Oracle connections and Windows have been checked by automated tests only. Please open an issue if a real server behaves differently.
+
 <a id="troubleshooting"></a>
 ## Troubleshooting
 
@@ -262,8 +298,8 @@ Return one JSON object on standard output.
 <summary><strong>Add a feature, test and package a release</strong></summary>
 
 1. Put the feature in `mods/<feature-id>/`, for example `mods/clock/`.
-2. In `install.py`, follow `add_browser` and `add_file_locations` to connect the feature to the layout. Add files to `files` only when `update` is true. Keep the layout connection when other features are updated.
-3. Append `"clock": Feature("Clock", "Clock display", ("clock",), add_clock)` to `FEATURES`. Appending preserves existing IDs and numbers. The new entry becomes option 3 and joins the all-features selection.
+2. In `install.py`, follow `add_browser` and `add_file_locations` to connect the feature to the layout. A mod that only needs a palette entry and an optional side-panel tab can reuse `add_panel`. Add files to `files` only when `update` is true. Keep the layout connection when other features are updated.
+3. Append `"clock": Feature("Clock", "Clock display", ("clock",), add_clock)` to `FEATURES`. Appending preserves existing IDs and numbers. The new entry becomes option 5 and joins the all-features selection.
 4. Update each README and the installer tests. The packager includes Python, JS, JSON and SVG files under `mods/`. Register other formats in `scripts/package.py`.
 
 ```sh

@@ -56,6 +56,11 @@ class InstallTests(unittest.TestCase):
         shutil.copyfile(REPO / "install.py", self.script)
         for file in ("bridge.py", "mod.json", "main.js", "model.js", "codex_adapter.py", "claude_adapter.py", "reply_state.py"):
             (self.source / file).write_text("{}" if file == "mod.json" else "v1\n")
+        for mod, names in {"run-configs": ("mod.json", "main.js", "model.js", "runs.py"),
+                           "db-browser": ("mod.json", "main.js", "engine.js", "sql.js", "db.py")}.items():
+            (self.package / "mods" / mod).mkdir()
+            for file in names:
+                (self.package / "mods" / mod / file).write_text("{}" if file == "mod.json" else mod + " v1\n")
         self.installed = self.app / "mods/agent-browser"
         self.hooks = self.codex / "hooks.json"
         self.output = self.app / "layouts/agent-browser.json"
@@ -188,7 +193,7 @@ class InstallTests(unittest.TestCase):
 
     def test_upgrading_an_old_combined_install_keeps_both_modules(self):
         self.file_layout()
-        self.cli("--features", "all")
+        self.cli("--features", "1,2")
         path = self.app/".agent-browser-install.json"
         previous = load(path)
         save(path,{k:previous[k] for k in ("base","files","format","clicks")})
@@ -257,6 +262,46 @@ class InstallTests(unittest.TestCase):
         with patch.dict(os.environ, env), patch.object(installer, "WINDOWS", False):
             self.assertEqual(installer.default_home(), (home / ".config/herdr-app").resolve())
 
+    def test_panel_features_install_alone_and_dock_only_where_a_side_panel_exists(self):
+        self.cli("--features", "run-configs")
+        custom = self.app / "layouts/herdr-custom.json"
+        self.assertEqual(load(custom), sample_layout(), "a layout without a side panel keeps its shape")
+        self.assertEqual((self.app / "mods/run-configs/runs.py").read_text(), "run-configs v1\n")
+        self.assertFalse(self.installed.exists())
+        self.assertFalse(self.codex.exists(), "only Agent Browser touches Codex")
+        self.assertFalse((self.app / "mods/db-browser").exists())
+
+        layout = sample_layout()
+        layout["children"].append({"id": "panel", "type": "column", "hidden": True, "children": [
+            {"id": "panel-body", "type": "stack", "children": [
+                {"id": "files", "type": "block", "content": {"mod": "files"}},
+                {"id": "db-browser", "type": "block", "content": {"mod": "changes"}}]}]})
+        save(self.base, layout)
+        (self.package / "mods/db-browser/sql.js").write_text("db-browser v2\n")
+        self.cli("--features", "4")
+        self.assertEqual(load(self.app / ".agent-browser-install.json")["features"], ["run-configs", "db-browser"])
+        stack = load(custom)["children"][2]["children"][0]["children"]
+        self.assertEqual([(b["id"], b["content"]["mod"]) for b in stack], [
+            ("files", "files"), ("db-browser", "changes"), ("run-configs", "run-configs"), ("db-browser-2", "db-browser")])
+        self.assertEqual(load(self.base), layout)
+        self.assertEqual((self.app / "mods/db-browser/sql.js").read_text(), "db-browser v2\n")
+        # Installing again neither duplicates a block nor rewrites the other feature's files.
+        (self.package / "mods/run-configs/runs.py").write_text("run-configs v2\n")
+        self.cli("--features", "db-browser")
+        self.assertEqual(len(load(custom)["children"][2]["children"][0]["children"]), 4)
+        self.assertEqual((self.app / "mods/run-configs/runs.py").read_text(), "run-configs v1\n")
+
+    def test_panel_feature_refuses_a_personal_mod_folder_and_an_incomplete_package(self):
+        personal = self.app / "mods/db-browser"
+        personal.mkdir(parents=True)
+        (personal / "main.js").write_text("mine")
+        result = self.cli("--features", "db-browser", success=False)
+        self.assertIn(str(personal), result.stderr)
+        self.assertEqual((personal / "main.js").read_text(), "mine")
+        (self.package / "mods/run-configs/runs.py").unlink()
+        self.assertIn("runs.py", self.cli("--features", "run-configs", success=False).stderr)
+        self.assertFalse((self.app / "layouts/herdr-custom.json").exists())
+
     def test_main_layout_sheet_header_gets_its_own_compatible_view(self):
         self.file_layout("sheet-pane")
         path = self.app / "mods/sheet-pane/main.js"
@@ -280,7 +325,7 @@ class InstallTests(unittest.TestCase):
             layout["children"].append({"type":"block","id":"clock","content":{"mod":"clock"}})
 
         installer.FEATURES["clock"] = installer.Feature("Clock", "시계", ("clock",), add_clock)
-        selected = installer.selections("3")
+        selected = installer.selections("5")
         self.assertEqual(selected, ["clock"])
         target, mods, enabled = installer.install(self.app,None,None,selected)
         self.assertEqual(mods, ["clock"])
@@ -288,7 +333,7 @@ class InstallTests(unittest.TestCase):
         combined = installer.install(self.app,None,None,installer.selections("all"))
         self.assertEqual(combined[0], target)
         self.assertIn("clock",combined[1])
-        self.assertEqual(combined[2], ["agent-browser","file-path","clock"])
+        self.assertEqual(combined[2], ["agent-browser","file-path","run-configs","db-browser","clock"])
 
     def test_uses_the_same_xdg_profile_as_herdr(self):
         config_root = self.package.parent / "xdg"
