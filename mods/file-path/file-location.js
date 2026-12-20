@@ -84,12 +84,47 @@ function pathButton(preview) {
   });
 }
 
+// Agent Browser publishes the files each Claude Code terminal changed, newest first. Claude Code
+// has no preview of its own: picking one of them makes it the terminal's document, as Codex's
+// P view does, so the header, Files, copy and Finder follow it.
+const changedKey = "agent-browser.changed-files.v1";
+const pickKey = "agent-browser.file-pick.v1";
+function changedFiles(pane) {
+  const list = pane?.terminal ? shared(changedKey)?.[pane.terminal] : null;
+  return Array.isArray(list) ? list.filter(f => filePath(f?.path)) : [];
+}
+function pickedFile(pane) {
+  if (!pane?.terminal || pane.mod) return null;
+  const files = changedFiles(pane);
+  const path = shared(pickKey)?.[pane.terminal];
+  const index = path ? files.findIndex(f => f.path === path) : -1;
+  return index < 0 ? null : {files, index, file:files[index]};
+}
+function pick(pane, path) {
+  const picks = {...(shared(pickKey) || {})};
+  if (path) picks[pane.terminal] = path; else delete picks[pane.terminal];
+  setShared(pickKey, picks);
+}
+// The editor of the agent's own tab, as a Cmd-click on a path in its terminal would open it.
+function openInEditor(pane, path) {
+  const editor = panes().find(p => p.tab === pane.tab && p.mod === "file-editor");
+  setShared("file-editor.open", {tab:pane.tab, path, on:null, at:Date.now(), select:null});
+  if (editor) run("pane.focus", {pane:editor.pane});
+  else run("pane.split", {pane:pane.pane, direction:"right", mod:"file-editor", props:{tab:pane.tab}});
+}
+const short = (path, windows) => {
+  const parts = path.split(windows ? /[\\/]/ : "/");
+  return parts.length > 4 ? "…/" + parts.slice(-3).join("/") : path;
+};
+
 // file-editor publishes one visible document per tab. Its shared entries can
 // outlive a pane, so never use one without checking the tab and machine.
 const revealKey = "agent-browser.files-reveal.v1";
 function documentFor(pane, preview) {
   if (!pane?.tab) return null;
-  const doc = pane.mod === "file-editor" ? shared("file-editor.shown")?.[pane.tab] : preview;
+  const agent = !preview && pane.mod !== "file-editor" ? pickedFile(pane) : null;
+  const doc = pane.mod === "file-editor" ? shared("file-editor.shown")?.[pane.tab] :
+    preview || (agent && {path:agent.file.path, on:null});
   const space = spaces().find(s => s.active);
   if (!space || !doc || (doc.on ?? null) !== (space.machine ?? null)) return null;
   const path = doc.path;
@@ -104,7 +139,9 @@ function currentDocument() {
   const visible = panes().filter(p => p.tab === tab);
   const active = visible.find(p => p.focused);
   const preview = codexPreview(active);
-  return preview ? documentFor(active,preview) : documentFor(visible.find(p => p.mod === "file-editor"));
+  if (preview) return documentFor(active,preview);
+  if (pickedFile(active)) return documentFor(active);
+  return documentFor(visible.find(p => p.mod === "file-editor"));
 }
 
 function filesPath(node) {
@@ -137,20 +174,38 @@ export function editorHeader(pane) {
   const preview = codexPreview(pane);
   if (preview && !preview.path) return h_flex().flex_1().items_center().gap(6)
     .child(pathButton(preview)).child(div().text_size(11).text_color(theme().muted).child("경로 복사  C"));
+  const agent = preview ? null : pickedFile(pane);
   const file = documentFor(pane,preview);
-  if (!file) return null;
+  if (!file) {
+    const files = pane?.mod ? [] : changedFiles(pane);
+    if (!files.length) return null;
+    return h_flex().flex_1().min_w(0).gap(6).items_center()
+      .child(div().flex_1().min_w(0).truncate().text_color(theme().muted).child(pane.cwd ? short(pane.cwd) : ""))
+      .child(action("agent-files","작업 파일 " + files.length,"이 에이전트가 만들거나 고친 파일 · 최근 순",
+        () => pick(pane,files[0].path)));
+  }
   const {on,cwd,path,windows} = file;
   const full = on ? on + ": " + path : path;
-  const folder = preview ? path : cwd.length > 38 ? "…/" + cwd.split(windows ? /[\\/]/ : "/").slice(-2).join("/") : cwd;
-  const row = h_flex().flex_1().min_w(0).gap(3).items_center()
-    .child(div().id("file-folder").flex_1().min_w(0).truncate().text_color(theme().muted)
-      .tooltip(full).child(on ? on + ": " + folder : folder));
+  const folder = preview ? path : agent ? short(path,windows) :
+    cwd.length > 38 ? "…/" + cwd.split(windows ? /[\\/]/ : "/").slice(-2).join("/") : cwd;
+  const row = h_flex().flex_1().min_w(0).gap(3).items_center();
+  if (agent) {
+    const {files,index} = agent, step = by => pick(pane,files[(index + by + files.length) % files.length].path);
+    row.child(action("agent-file-prev","‹","더 최근에 고친 파일",() => step(-1)))
+      .child(div().flex_none().text_size(11).text_color(theme().muted).child((index + 1) + "/" + files.length))
+      .child(action("agent-file-next","›","더 예전에 고친 파일",() => step(1)));
+  }
+  row.child(div().id("file-folder").flex_1().min_w(0).truncate().text_color(theme().muted)
+      .tooltip(agent ? full + "\n" + (agent.file.created ? "생성" : agent.file.action === "delete" ? "삭제" : "수정") : full)
+      .child(on ? on + ": " + folder : folder));
+  if (agent && agent.file.exists !== false) row.child(action("open-in-editor","열기","이 탭의 편집기에서 열기",() => openInEditor(pane,path)));
   if (filesPath(layout())) row.child(action("reveal-in-files","Files","Files에서 이 파일 보기",revealInFiles));
   row.child(action("copy-file-path","복사","전체 경로 복사\n" + full,cx => {
     cx.write_to_clipboard(path);
     notify({title:"파일 경로를 복사했습니다",level:"success"});
   }));
-  if (!on && window()?.platform === "macos") {
+  const gone = agent?.file.exists === false;
+  if (!on && !gone && window()?.platform === "macos") {
     row.child(action("reveal-in-finder","Finder","Finder에서 이 파일 선택",cx => {
       cx.spawn(async () => {
         try {
@@ -160,7 +215,7 @@ export function editorHeader(pane) {
       });
     }));
   }
-  if (!on && window()?.platform === "windows" && windows) {
+  if (!on && !gone && window()?.platform === "windows" && windows) {
     row.child(action("reveal-in-explorer","탐색기","파일 탐색기에서 이 파일 선택",cx => {
       cx.spawn(async () => {
         // Explorer reports exit code 1 even when it opens, so only a failed start is an error.
@@ -169,6 +224,7 @@ export function editorHeader(pane) {
       });
     }));
   }
+  if (agent) row.child(action("agent-file-close","✕","작업 파일 보기 닫기",() => pick(pane,null)));
   return row;
 }
 
@@ -189,8 +245,13 @@ export function editorFolder() {
 export function filesTitle() {
   const file = currentDocument();
   if (!file) {
-    const preview = codexPreview(panes().find(p => p.focused));
-    return preview ? h_flex().items_center().gap(5).child("Files").child(pathButton(preview)) : "Files";
+    const pane = panes().find(p => p.focused);
+    const preview = codexPreview(pane);
+    if (preview) return h_flex().items_center().gap(5).child("Files").child(pathButton(preview));
+    const files = pane?.mod ? [] : changedFiles(pane);
+    return files.length ? h_flex().items_center().gap(5).child("Files")
+      .child(action("files-agent-files","작업 파일 " + files.length,"에이전트가 마지막으로 고친 파일 위치로 이동",
+        () => pick(pane,files[0].path))) : "Files";
   }
   const following = paused !== identity(file);
   return h_flex().items_center().gap(5).child("Files")

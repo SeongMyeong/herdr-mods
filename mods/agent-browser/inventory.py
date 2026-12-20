@@ -120,16 +120,16 @@ def running(processes):
     return items
 
 
-def _tail(path):
+def _tail(path, limit=TAIL_BYTES):
     try:
         with open(path, 'rb') as stream:
             size = stream.seek(0, os.SEEK_END)
-            stream.seek(max(0, size - TAIL_BYTES))
-            data = stream.read(TAIL_BYTES)
+            stream.seek(max(0, size - limit))
+            data = stream.read(limit)
     except (OSError, TypeError):
         return []
     lines = data.splitlines()
-    return lines[1:] if size > TAIL_BYTES else lines
+    return lines[1:] if size > limit else lines
 
 
 def claude_commands(path):
@@ -193,7 +193,7 @@ def _absolute(path, cwd):
     return os.path.normpath(path)
 
 
-def changed_files(edits):
+def changed_files(edits, limit=FILE_LIMIT):
     """(path, action, at) in the order they happened, as one row per file, newest first."""
     files = {}
     for path, action, at in edits:
@@ -209,15 +209,15 @@ def changed_files(edits):
             entry['action'] = 'update'
         out.append({**entry, 'name': os.path.basename(entry['path']), 'folder': os.path.dirname(entry['path']),
                     'exists': exists})
-        if len(out) >= FILE_LIMIT:
+        if len(out) >= limit:
             break
     return out
 
 
-def claude_files(path):
+def claude_files(path, tail=TAIL_BYTES, limit=FILE_LIMIT):
     """Files the main Claude Code thread wrote or edited, newest first. Failed calls don't count."""
     calls, results = [], {}
-    for line in _tail(path):
+    for line in _tail(path, tail):
         if b'"tool_use"' not in line and b'"tool_result"' not in line:
             continue
         try:
@@ -247,7 +247,7 @@ def claude_files(path):
         if action == 'write':
             action = 'create' if result == 'create' else 'update'
         edits.append((target, action, at))
-    return changed_files(edits)
+    return changed_files(edits, limit)
 
 
 def _patch_targets(text):

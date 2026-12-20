@@ -277,6 +277,65 @@ function partyFixture() {
 }
 async function flush() { await Promise.all(jobs.splice(0)); }
 
+test("a Claude terminal's header navigates the files it changed, and Files follows the picked one", async () => {
+  const {editorHeader, editorFolder, fileEntries, filesTitle} = await import("../mods/file-path/file-location.js");
+  partyFixture();
+  state.focused = {tab:"tab1"};
+  state.spaces[0].active = true;
+  const pane = {pane:"p1", tab:"tab1", terminal:"t9", focused:true, cwd:"/work/app"};
+  state.panes = [pane];
+  const header = {render:()=>editorHeader(pane)};
+  assert.equal(header.render(), null, "no changed files: the regular folder header stays");
+  state.shared["agent-browser.changed-files.v1"] = {t9:[
+    {path:"/work/app/src/new.ts", action:"update", created:true, exists:true},
+    {path:"/work/app/README.md", action:"update", created:false, exists:true},
+    {path:"/work/app/old.txt", action:"delete", created:false, exists:false}]};
+  assert.ok(texts(header.render()).some(s => s.includes("작업 파일 3")));
+  assert.equal(editorFolder(), null, "nothing is followed before a file is picked");
+  part(header,"agent-files").click({}, {...cx, stop_propagation(){}});
+  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/src/new.ts");
+  assert.ok(texts(header.render()).some(s => s.includes("1/3")));
+  const followed = editorFolder();
+  assert.deepEqual([followed.cwd, followed.name], ["/work/app/src", "new.ts"]);
+  assert.equal(fileEntries([{name:"a.ts",dir:false},{name:"new.ts",dir:false}])[0].name, "new.ts");
+  let copied;
+  const context = {...cx, stop_propagation(){}, write_to_clipboard(text){copied=text;}};
+  part(header,"copy-file-path").click({},context);
+  assert.equal(copied, "/work/app/src/new.ts");
+  part(header,"open-in-editor").click({},context);
+  assert.equal(state.shared["file-editor.open"].path, "/work/app/src/new.ts");
+  assert.deepEqual(state.calls.at(-1), ["pane.split",{pane:"p1",direction:"right",mod:"file-editor",props:{tab:"tab1"}}]);
+  part(header,"agent-file-prev").click({},context);
+  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/old.txt", "wraps around to the oldest");
+  const ids = elements(header.render()).map(el => el.identifier);
+  assert.ok(!ids.includes("open-in-editor") && !ids.includes("reveal-in-finder"), "a deleted file only offers its path");
+  part(header,"agent-file-next").click({},context);
+  part(header,"agent-file-next").click({},context);
+  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/README.md");
+  part(header,"agent-file-close").click({},context);
+  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, undefined);
+  assert.equal(editorFolder(), null);
+  const title = {render:()=>filesTitle()};
+  part(title,"files-agent-files").click({},context);
+  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/src/new.ts");
+});
+
+test("the sidebar publishes a Claude terminal's changed files for the header and forgets closed ones", async () => {
+  state.shared = {}; state.calls = []; state.panes = [];
+  state.spaces = [{id:"s1", name:"One"}];
+  state.agents = [{address:"t7", space:"s1", app:"claude"}];
+  state.terminals = [{address:"t7", state:"live", labels:{"agent-browser.session":JSON.stringify(["claude","","c-7"])}}];
+  state.shared["agent-browser.providers.v1"] = [{id:"cc",name:"Claude",argv:["claude"],adapter:"claude",enabled:true}];
+  state.shared["agent-browser.changed-files.v1"] = {gone:[{path:"/x"}]};
+  state.data = {nodes:[], detail:[], files:[{path:"/w/a.py", action:"update", created:false, exists:true}]};
+  const screen = view();
+  screen.poll(cx); await Promise.all(jobs.splice(0));
+  assert.deepEqual(state.shared["agent-browser.changed-files.v1"], {t7:state.data.files});
+  state.agents = []; state.terminals = [];
+  screen.poll(cx); await Promise.all(jobs.splice(0));
+  assert.deepEqual(state.shared["agent-browser.changed-files.v1"], {});
+});
+
 test("editor header copies the exact path and reveals it in the existing Files panel or Finder", async () => {
   const {editorHeader, editorFolder, fileEntries, filesTitle} = await import("../mods/file-path/file-location.js");
   partyFixture();

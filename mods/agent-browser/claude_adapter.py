@@ -689,6 +689,11 @@ def snapshot(session: str, detail: Optional[str] = None, usage=True) -> dict:
         preview = _preview(root_path, session, root, pending, reply)
         if preview:
             result['preview'] = preview
+        if root_path:
+            # The terminal header's file navigator: the latest files this session wrote, cheaply.
+            from inventory import claude_files
+            result['files'] = [{k: f[k] for k in ('path', 'action', 'created', 'exists')}
+                               for f in claude_files(root_path, limit=20)]
     for agent, entry in agents.items():
         status = entry.get('status', 'unknown')
         if status not in ('done', 'error') and any(_reply_state(paths.get(agent), session, agent, entry)):
