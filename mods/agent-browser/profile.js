@@ -15,6 +15,18 @@ const REFRESH_MS = 8000;
 const FILE_MARKS = {create:["＋","생성"], update:["✎","수정"], delete:["－","삭제"]};
 const EDITOR = "file-editor";
 
+// Opens the folder itself in the system's file manager: Finder, File Explorer or the desktop's own.
+export async function openFolder(folder, platform) {
+  try {
+    if (platform === "macos") return (await exec("open", ["--", folder])).code === 0;
+    // Explorer reports exit code 1 even when it opens, so only a failed start is an error.
+    if (platform === "windows") { await exec("explorer.exe", [folder.replace(/\//g, "\\")]); return true; }
+    if (platform === "linux") return (await exec("xdg-open", [folder])).code === 0;
+  } catch { /* The folder may have been removed since. */ }
+  return false;
+}
+
+
 // The agent's own tab gets the editor, as a Cmd-click on a path in its terminal would.
 export function openInEditor(address, path) {
   const own = panes().find(p => p.terminal === address);
@@ -144,20 +156,24 @@ export class ProfileView {
     const [mark, label] = created ? FILE_MARKS.create : FILE_MARKS[entry.action] || FILE_MARKS.update;
     const tone = entry.action === "delete" ? t.blocked : created ? t.working : t.accent;
     const local = this.props.local, platform = window()?.platform;
+    const openable = entry.exists && local;
+    const edit = () => {
+      const error = openInEditor(this.props.address, entry.path);
+      if (error) notify({title:"파일을 열 수 없습니다", body:error, level:"error"});
+      else close();
+    };
+    const name = text(entry.name,12.5).id("file-name-" + i).font_semibold().flex_none().max_w("45%").truncate()
+      .text_color(entry.exists ? t.foreground : t.dim);
+    // The name opens the file, as a link in the agent's terminal would.
+    if (openable) name.cursor_pointer().hover(s => s.text_color(t.accent)).on_click(edit);
     const row = line().id("file-" + i).gap(8).h(26).flex_none().rounded(4).px(4).hover(s => s.bg(t.hover))
-      .tooltip(entry.path + "\n" + label + (entry.edits > 1 ? " · " + entry.edits + "번 변경" : ""))
+      .tooltip(entry.path + "\n" + label + (entry.edits > 1 ? " · " + entry.edits + "번 변경" : "") +
+        (openable ? "\n이름을 눌러 편집기에서 열기" : ""))
       .child(text(mark,12).w(14).flex_none().text_color(tone))
-      .child(text(entry.name,12.5).font_semibold().flex_none().max_w("45%").truncate()
-        .text_color(entry.exists ? t.foreground : t.dim))
+      .child(name)
       .child(hint(entry.folder).truncate().flex_1().min_w(0))
       .child(hint(ago(Date.parse(entry.at))).w(40).flex_none());
-    if (entry.exists && local) {
-      row.child(button("file-open-" + i, "열기", () => {
-        const error = openInEditor(this.props.address, entry.path);
-        if (error) notify({title:"파일을 열 수 없습니다", body:error, level:"error"});
-        else close();
-      }, "이 에이전트 탭의 편집기에서 열기"));
-    }
+    if (openable) row.child(button("file-open-" + i, "열기", edit, "이 에이전트 탭의 편집기에서 열기"));
     row.child(button("file-copy-" + i, "복사", (_e,cx) => {
       cx.write_to_clipboard(entry.path);
       notify({title:"파일 경로를 복사했습니다", body:entry.path, level:"success"});
@@ -173,6 +189,11 @@ export class ProfileView {
         try { await exec("explorer.exe", ["/select," + entry.path.replace(/\//g, "\\")]); }
         catch { notify({title:"파일 탐색기를 열 수 없습니다", level:"error"}); }
       }), "파일 탐색기에서 이 파일 선택"));
+    }
+    if (local && (platform !== "windows" || /^(?:[A-Za-z]:[\\/]|\\\\)/.test(entry.folder))) {
+      row.child(button("file-folder-" + i, "폴더 열기", (_e,cx) => cx.spawn(async () => {
+        if (!await openFolder(entry.folder, platform)) notify({title:"폴더를 열 수 없습니다", body:entry.folder, level:"error"});
+      }), "이 파일이 있는 폴더 열기\n" + entry.folder));
     }
     return row;
   }

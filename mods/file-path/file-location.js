@@ -195,9 +195,15 @@ export function editorHeader(pane) {
       .child(div().flex_none().text_size(11).text_color(theme().muted).child((index + 1) + "/" + files.length))
       .child(action("agent-file-next","›","더 예전에 고친 파일",() => step(1)));
   }
-  row.child(div().id("file-folder").flex_1().min_w(0).truncate().text_color(theme().muted)
-      .tooltip(agent ? full + "\n" + (agent.file.created ? "생성" : agent.file.action === "delete" ? "삭제" : "수정") : full)
-      .child(on ? on + ": " + folder : folder));
+  const label = div().id("file-folder").flex_1().min_w(0).truncate().text_color(theme().muted)
+    .tooltip(agent ? full + "\n" + (agent.file.created ? "생성" : agent.file.action === "delete" ? "삭제" : "수정") +
+      (agent.file.exists !== false ? " · 눌러서 편집기에서 열기" : "") : full)
+    .child(on ? on + ": " + folder : folder);
+  if (agent && agent.file.exists !== false) {
+    label.cursor_pointer().hover(s => s.text_color(theme().accent))
+      .on_click((_e,cx) => { cx.stop_propagation(); openInEditor(pane,path); });
+  }
+  row.child(label);
   if (agent && agent.file.exists !== false) row.child(action("open-in-editor","열기","이 탭의 편집기에서 열기",() => openInEditor(pane,path)));
   if (filesPath(layout())) row.child(action("reveal-in-files","Files","Files에서 이 파일 보기",revealInFiles));
   row.child(action("copy-file-path","복사","전체 경로 복사\n" + full,cx => {
@@ -224,8 +230,27 @@ export function editorHeader(pane) {
       });
     }));
   }
+  const platform = window()?.platform;
+  if (!on && (platform !== "windows" || windows)) {
+    row.child(action("open-folder","폴더 열기","이 파일이 있는 폴더 열기\n" + cwd,cx => {
+      cx.spawn(async () => {
+        if (!await openFolder(cwd,platform)) notify({title:"폴더를 열 수 없습니다",body:cwd,level:"error"});
+      });
+    }));
+  }
   if (agent) row.child(action("agent-file-close","✕","작업 파일 보기 닫기",() => pick(pane,null)));
   return row;
+}
+
+// Opens the folder itself in the system's file manager: Finder, File Explorer or the desktop's own.
+export async function openFolder(folder, platform) {
+  try {
+    if (platform === "macos") return (await exec("open", ["--", folder])).code === 0;
+    // Explorer reports exit code 1 even when it opens, so only a failed start is an error.
+    if (platform === "windows") { await exec("explorer.exe", [folder.replace(/\//g, "\\")]); return true; }
+    if (platform === "linux") return (await exec("xdg-open", [folder])).code === 0;
+  } catch { /* The folder may have been removed since. */ }
+  return false;
 }
 
 // A temporary switch back to the regular workspace tree lasts until the

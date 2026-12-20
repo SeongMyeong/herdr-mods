@@ -196,7 +196,7 @@ If a title is missing or duplicated in the same directory, connect manually.
 | **＋** beside a Space | Launch an AI or saved character there. |
 | Terminal name | Focus it or preview a child terminal without a pane. |
 | Subagent name | Inspect recent public messages and tool activity. |
-| **정보** (Profile), or the portrait on a card | Open the agent's profile: its level and model weapon, the shells it is running now with their PIDs and run time (stop one from there), and the shell commands it ran last with whether they succeeded. **작업한 파일** (Changed files) lists the files it created or edited, newest first, with **열기** (open in that tab’s Herdr editor), **복사** (copy path) and **Finder**/**탐색기** (Explorer). |
+| **정보** (Profile), or the portrait on a card | Open the agent's profile: its level and model weapon, the shells it is running now with their PIDs and run time (stop one from there), and the shell commands it ran last with whether they succeeded. **작업한 파일** (Changed files) lists the files it created or edited, newest first, Click a name or **열기** to open it in that tab’s Herdr editor; **복사** copies the path, **Finder**/**탐색기** (Explorer) selects the file and **폴더 열기** (Open folder) opens its folder. |
 
 <details>
 <summary><strong>Process controls and refresh intervals</strong></summary>
@@ -212,7 +212,7 @@ While Herdr is visible, the mod polls linked local sessions and open detail view
 
 When a link opens **inside the Codex terminal preview**, click **파일 위치 P** beside **Codex** in the terminal header or press `p`. The right pane shows **File path**. The header now offers **Files**, **복사** (Copy) and, for local files, **Finder** on macOS or **탐색기** (File Explorer) on Windows. Press `c` to copy the path or `p` again to return to the content.
 
-**Claude Code** has no preview of its own, so File Path follows the files the agent created or edited. With Agent Browser installed, a Claude terminal header shows **작업 파일 N** (Changed files). Click it to pick the newest one, then step through only the changed files with <kbd>‹</kbd> <kbd>›</kbd>. The picked file gets **열기** (open in this tab’s editor), **Files**, **복사** (Copy) and **Finder**/**탐색기**, and the Files panel moves to it and highlights it. <kbd>✕</kbd> returns to the working folder. **작업 파일 N** beside the Files panel title goes to the same place.
+**Claude Code** has no preview of its own, so File Path follows the files the agent created or edited. With Agent Browser installed, a Claude terminal header shows **작업 파일 N** (Changed files). Click it to pick the newest one, then step through only the changed files with <kbd>‹</kbd> <kbd>›</kbd>. The picked file gets **열기** (open in this tab’s editor, as does clicking its path), **Files**, **복사** (Copy), **Finder**/**탐색기** and **폴더 열기** (Open folder), and the Files panel moves to it and highlights it. <kbd>✕</kbd> returns to the working folder. **작업 파일 N** beside the Files panel title goes to the same place.
 
 - **Files** opens the containing folder with the file highlighted at the top. If Files is already open, press **파일 위치 P** there.
 - **복사** copies the absolute path, including the filename. **Finder** selects the local file in macOS Finder. On Windows, **탐색기** selects it in File Explorer.

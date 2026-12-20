@@ -253,6 +253,15 @@ test("the profile window lists the files the agent changed and opens one in its 
   let copied = "";
   part(dialog,"file-copy-1").click({}, {...cx, write_to_clipboard(text) { copied = text; }});
   assert.equal(copied, "/work/app/old.md");
+  assert.ok(!ids.includes("file-name-1") || !part(dialog,"file-name-1").click, "a deleted file's name isn't a link");
+  part(dialog,"file-folder-1").click({}, cx); await Promise.all(jobs.splice(0));
+  assert.deepEqual(state.calls.find(c => c[0] === "open"), ["open",["--","/work/app"]]);
+  state.platform = "windows";
+  assert.ok(!elements(dialog.render()).some(el => el.identifier === "file-folder-0"), "Windows can't open a POSIX folder");
+  delete state.platform;
+  click(dialog,"file-name-0");
+  assert.deepEqual(state.shared["file-editor.open"].path, "/work/app/src/new.ts");
+  delete state.shared["file-editor.open"];
   click(dialog,"file-open-0");
   assert.deepEqual(state.shared["file-editor.open"].path, "/work/app/src/new.ts");
   assert.equal(state.shared["file-editor.open"].tab, "tab-1");
@@ -305,8 +314,16 @@ test("a Claude terminal's header navigates the files it changed, and Files follo
   part(header,"open-in-editor").click({},context);
   assert.equal(state.shared["file-editor.open"].path, "/work/app/src/new.ts");
   assert.deepEqual(state.calls.at(-1), ["pane.split",{pane:"p1",direction:"right",mod:"file-editor",props:{tab:"tab1"}}]);
+  // The path itself opens the file; 폴더 열기 opens its folder in Finder.
+  state.calls = [];
+  part(header,"file-folder").click({},context);
+  assert.deepEqual(state.calls.at(-1), ["pane.split",{pane:"p1",direction:"right",mod:"file-editor",props:{tab:"tab1"}}]);
+  part(header,"open-folder").click({},context);
+  await flush();
+  assert.deepEqual(state.calls.find(c => c[0] === "open"), ["open",["--","/work/app/src"]]);
   part(header,"agent-file-prev").click({},context);
   assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/old.txt", "wraps around to the oldest");
+  assert.ok(elements(header.render()).some(el => el.identifier === "open-folder"), "a deleted file's folder still opens");
   const ids = elements(header.render()).map(el => el.identifier);
   assert.ok(!ids.includes("open-in-editor") && !ids.includes("reveal-in-finder"), "a deleted file only offers its path");
   part(header,"agent-file-next").click({},context);
