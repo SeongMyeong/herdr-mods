@@ -9,6 +9,7 @@ import { ProfileView } from "./profile.js";
 import { book, character, collection, observe, sessionKey } from "./characters.js";
 import { badge, openProfile, party, weaponTag } from "./party.js";
 import { weaponOf } from "./weapons.js";
+import { Restorer } from "./restore.js";
 
 const treeKey = "agent-browser.tree.v1";
 const keyOf = (row, detail = "") => JSON.stringify([row.address, row.session, row.profile.id,
@@ -17,6 +18,20 @@ const rootKey = row => "t:" + row.address;
 const spaceKey = s => "s:" + s.id;
 const groups = () => groupSpaces(spaces(), agents(), terminals(), profiles(), panes());
 const pinKey = "agent-browser.pinned-spaces.v1";
+// File Path's terminal header reads this: the files each Claude Code terminal changed, newest first.
+const changedKey = "agent-browser.changed-files.v1";
+function publishFiles(address, files) {
+  const all = {...(shared(changedKey) || {})};
+  const next = Array.isArray(files) && files.length ? files : null;
+  if (JSON.stringify(all[address] ?? null) === JSON.stringify(next)) return;
+  if (next) all[address] = next; else delete all[address];
+  setShared(changedKey, all);
+}
+function pruneFiles(addresses) {
+  const all = shared(changedKey);
+  if (!all || Object.keys(all).every(a => addresses.has(a))) return;
+  setShared(changedKey, Object.fromEntries(Object.entries(all).filter(([a]) => addresses.has(a))));
+}
 const otherSection = "section:other-spaces";
 const treeIndent = 14;
 const disclosureWidth = 18;
@@ -68,6 +83,7 @@ export default class AgentBrowser extends View {
       return;
     }
     if (!checking()) {
+      if (!this.p.mode) this.restorer = new Restorer();
       cx.timer.after(100, cx => this.poll(cx));
       cx.timer.every(4000, cx => this.poll(cx));
     }
@@ -149,12 +165,20 @@ export default class AgentBrowser extends View {
       if (!this.profile.selected) this.profile.update(cx);
       return;
     }
-    if (checking() || window()?.visible === false) return;
+    if (checking()) return;
+    // Keep remembering open agents while hidden, so one closed then isn't resumed later.
+    if (this.restorer) {
+      const roots = [];
+      for (const group of groups()) for (const row of group.roots) if (row.isAgent) roots.push({row,space:group.space});
+      this.restorer.track(roots,cx);
+    }
+    if (window()?.visible === false) return;
     const all = groups();
     if (!this.p.mode) {
       const seen = [];
       for (const group of all) walk(group.roots,row => { if (row.isAgent) seen.push({row,remote:group.space.machine}); });
       observe(seen);
+      pruneFiles(new Set(seen.filter(({row}) => row.session).map(({row}) => row.address)));
       this.syncSessions(seen.filter(item => !item.remote),cx);
     }
     const wanted = this.requests(all);
@@ -181,6 +205,7 @@ export default class AgentBrowser extends View {
           if (r.code !== 0) throw new Error((r.stderr || r.stdout || "어댑터 조회 실패").trim());
           const data = JSON.parse(r.stdout);
           if (!detail && row.isAgent) observe([{row,totalTokens:data.totalTokens,startedAt:data.startedAt}]);
+          if (!detail && !this.p.mode && row.profile.adapter === "claude") publishFiles(row.address, data.files);
           result = {data, hostStatus:row.status, hostSince:row.since, local, usageAt:usage ? Date.now() : previous?.usageAt};
         } catch (e) {
           result = {error:String(e.message || e).slice(0,350)};

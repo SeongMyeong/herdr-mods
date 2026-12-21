@@ -232,6 +232,43 @@ test("the profile window shows the agent's character, weapon, running shells and
   assert.equal(state.calls.at(-1)[1].props.local, false);
 });
 
+test("the profile window lists the files the agent changed and opens one in its tab's editor", async t => {
+  state.shared = {}; state.calls = [];
+  state.spaces = [{id:"local", name:"Project"}];
+  state.agents = [{address:"t3", space:"local", app:"claude"}];
+  state.panes = [{pane:"p3", tab:"tab-1", terminal:"t3"}];
+  state.terminals = [{address:"t3", state:"live"}];
+  const now = new Date().toISOString();
+  state.exec = (_cmd, args) => args[1] === "agent-profile" ? {code:0, stdout:JSON.stringify({processes:[], commands:[], errors:{},
+    files:[{path:"/work/app/src/new.ts", name:"new.ts", folder:"/work/app/src", action:"update", created:true, edits:2, at:now, exists:true},
+      {path:"/work/app/old.md", name:"old.md", folder:"/work/app", action:"delete", created:false, edits:1, at:now, exists:false}]})} :
+    {code:0, stdout:"{}"};
+  t.after(() => { delete state.exec; state.panes = []; });
+  const dialog = view({mode:"profile", address:"t3", program:"claude", adapter:"claude", session:"s-1", local:true, hero:{}});
+  dialog.poll(cx); await Promise.all(jobs.splice(0));
+  const shown = texts(dialog.render()).join(" | ");
+  assert.ok(shown.includes("작업한 파일") && shown.includes("new.ts") && shown.includes("old.md"), shown);
+  const ids = elements(dialog.render()).map(el => el.identifier);
+  assert.ok(ids.includes("file-open-0") && !ids.includes("file-open-1"), "a deleted file can't be opened");
+  let copied = "";
+  part(dialog,"file-copy-1").click({}, {...cx, write_to_clipboard(text) { copied = text; }});
+  assert.equal(copied, "/work/app/old.md");
+  assert.ok(!ids.includes("file-name-1") || !part(dialog,"file-name-1").click, "a deleted file's name isn't a link");
+  part(dialog,"file-folder-1").click({}, cx); await Promise.all(jobs.splice(0));
+  assert.deepEqual(state.calls.find(c => c[0] === "open"), ["open",["--","/work/app"]]);
+  state.platform = "windows";
+  assert.ok(!elements(dialog.render()).some(el => el.identifier === "file-folder-0"), "Windows can't open a POSIX folder");
+  delete state.platform;
+  click(dialog,"file-name-0");
+  assert.deepEqual(state.shared["file-editor.open"].path, "/work/app/src/new.ts");
+  delete state.shared["file-editor.open"];
+  click(dialog,"file-open-0");
+  assert.deepEqual(state.shared["file-editor.open"].path, "/work/app/src/new.ts");
+  assert.equal(state.shared["file-editor.open"].tab, "tab-1");
+  assert.deepEqual(state.calls.find(c => c[0] === "pane.split"),
+    ["pane.split", {pane:"p3", direction:"right", mod:"file-editor", props:{tab:"tab-1"}}]);
+});
+
 const part = (screen,id) => elements(screen.render()).find(el => el.identifier === id);
 const cards = screen => elements(screen.render()).map(el => el.identifier).filter(id => id?.startsWith("card-"));
 function partyFixture() {
@@ -248,6 +285,73 @@ function partyFixture() {
   state.data = {nodes:[],detail:[]};
 }
 async function flush() { await Promise.all(jobs.splice(0)); }
+
+test("a Claude terminal's header navigates the files it changed, and Files follows the picked one", async () => {
+  const {editorHeader, editorFolder, fileEntries, filesTitle} = await import("../mods/file-path/file-location.js");
+  partyFixture();
+  state.focused = {tab:"tab1"};
+  state.spaces[0].active = true;
+  const pane = {pane:"p1", tab:"tab1", terminal:"t9", focused:true, cwd:"/work/app"};
+  state.panes = [pane];
+  const header = {render:()=>editorHeader(pane)};
+  assert.equal(header.render(), null, "no changed files: the regular folder header stays");
+  state.shared["agent-browser.changed-files.v1"] = {t9:[
+    {path:"/work/app/src/new.ts", action:"update", created:true, exists:true},
+    {path:"/work/app/README.md", action:"update", created:false, exists:true},
+    {path:"/work/app/old.txt", action:"delete", created:false, exists:false}]};
+  assert.ok(texts(header.render()).some(s => s.includes("작업 파일 3")));
+  assert.equal(editorFolder(), null, "nothing is followed before a file is picked");
+  part(header,"agent-files").click({}, {...cx, stop_propagation(){}});
+  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/src/new.ts");
+  assert.ok(texts(header.render()).some(s => s.includes("1/3")));
+  const followed = editorFolder();
+  assert.deepEqual([followed.cwd, followed.name], ["/work/app/src", "new.ts"]);
+  assert.equal(fileEntries([{name:"a.ts",dir:false},{name:"new.ts",dir:false}])[0].name, "new.ts");
+  let copied;
+  const context = {...cx, stop_propagation(){}, write_to_clipboard(text){copied=text;}};
+  part(header,"copy-file-path").click({},context);
+  assert.equal(copied, "/work/app/src/new.ts");
+  part(header,"open-in-editor").click({},context);
+  assert.equal(state.shared["file-editor.open"].path, "/work/app/src/new.ts");
+  assert.deepEqual(state.calls.at(-1), ["pane.split",{pane:"p1",direction:"right",mod:"file-editor",props:{tab:"tab1"}}]);
+  // The path itself opens the file; 폴더 열기 opens its folder in Finder.
+  state.calls = [];
+  part(header,"file-folder").click({},context);
+  assert.deepEqual(state.calls.at(-1), ["pane.split",{pane:"p1",direction:"right",mod:"file-editor",props:{tab:"tab1"}}]);
+  part(header,"open-folder").click({},context);
+  await flush();
+  assert.deepEqual(state.calls.find(c => c[0] === "open"), ["open",["--","/work/app/src"]]);
+  part(header,"agent-file-prev").click({},context);
+  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/old.txt", "wraps around to the oldest");
+  assert.ok(elements(header.render()).some(el => el.identifier === "open-folder"), "a deleted file's folder still opens");
+  const ids = elements(header.render()).map(el => el.identifier);
+  assert.ok(!ids.includes("open-in-editor") && !ids.includes("reveal-in-finder"), "a deleted file only offers its path");
+  part(header,"agent-file-next").click({},context);
+  part(header,"agent-file-next").click({},context);
+  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/README.md");
+  part(header,"agent-file-close").click({},context);
+  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, undefined);
+  assert.equal(editorFolder(), null);
+  const title = {render:()=>filesTitle()};
+  part(title,"files-agent-files").click({},context);
+  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/src/new.ts");
+});
+
+test("the sidebar publishes a Claude terminal's changed files for the header and forgets closed ones", async () => {
+  state.shared = {}; state.calls = []; state.panes = [];
+  state.spaces = [{id:"s1", name:"One"}];
+  state.agents = [{address:"t7", space:"s1", app:"claude"}];
+  state.terminals = [{address:"t7", state:"live", labels:{"agent-browser.session":JSON.stringify(["claude","","c-7"])}}];
+  state.shared["agent-browser.providers.v1"] = [{id:"cc",name:"Claude",argv:["claude"],adapter:"claude",enabled:true}];
+  state.shared["agent-browser.changed-files.v1"] = {gone:[{path:"/x"}]};
+  state.data = {nodes:[], detail:[], files:[{path:"/w/a.py", action:"update", created:false, exists:true}]};
+  const screen = view();
+  screen.poll(cx); await Promise.all(jobs.splice(0));
+  assert.deepEqual(state.shared["agent-browser.changed-files.v1"], {t7:state.data.files});
+  state.agents = []; state.terminals = [];
+  screen.poll(cx); await Promise.all(jobs.splice(0));
+  assert.deepEqual(state.shared["agent-browser.changed-files.v1"], {});
+});
 
 test("editor header copies the exact path and reveals it in the existing Files panel or Finder", async () => {
   const {editorHeader, editorFolder, fileEntries, filesTitle} = await import("../mods/file-path/file-location.js");

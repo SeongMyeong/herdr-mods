@@ -120,16 +120,16 @@ def running(processes):
     return items
 
 
-def _tail(path):
+def _tail(path, limit=TAIL_BYTES):
     try:
         with open(path, 'rb') as stream:
             size = stream.seek(0, os.SEEK_END)
-            stream.seek(max(0, size - TAIL_BYTES))
-            data = stream.read(TAIL_BYTES)
+            stream.seek(max(0, size - limit))
+            data = stream.read(limit)
     except (OSError, TypeError):
         return []
     lines = data.splitlines()
-    return lines[1:] if size > TAIL_BYTES else lines
+    return lines[1:] if size > limit else lines
 
 
 def claude_commands(path):
@@ -172,6 +172,145 @@ def claude_commands(path):
         if len(out) >= COMMAND_LIMIT:
             break
     return out
+
+
+FILE_LIMIT = 30
+_CLAUDE_EDITS = {'Write': 'write', 'Edit': 'update', 'MultiEdit': 'update', 'NotebookEdit': 'update'}
+_PATCH_FILE = re.compile(r'^\*\*\* (Add|Update|Delete) File: (.+?)[ \t]*$|^\*\*\* Move to: (.+?)[ \t]*$', re.M)
+_PATCH_ACTIONS = {'Add': 'create', 'Update': 'update', 'Delete': 'delete'}
+
+
+def _absolute(path, cwd):
+    if not isinstance(path, str) or not path.strip() or '\x00' in path or len(path) > 4096:
+        return None
+    path = path.strip()
+    if path.startswith('~/'):
+        path = str(Path.home() / path[2:])
+    if not os.path.isabs(path):
+        if not cwd or not os.path.isabs(cwd):
+            return None
+        path = os.path.join(cwd, path)
+    return os.path.normpath(path)
+
+
+def changed_files(edits, limit=FILE_LIMIT):
+    """(path, action, at) in the order they happened, as one row per file, newest first."""
+    files = {}
+    for path, action, at in edits:
+        entry = files.pop(path, None) or {'path': path, 'edits': 0, 'created': False}
+        entry['edits'] += 1
+        entry['created'] = entry['created'] or (action == 'create' and entry['edits'] == 1)
+        entry.update(action=action, at=at)
+        files[path] = entry
+    out = []
+    for entry in reversed(list(files.values())):
+        exists = os.path.isfile(entry['path'])
+        if entry['action'] == 'delete' and exists:
+            entry['action'] = 'update'
+        out.append({**entry, 'name': os.path.basename(entry['path']), 'folder': os.path.dirname(entry['path']),
+                    'exists': exists})
+        if len(out) >= limit:
+            break
+    return out
+
+
+def claude_files(path, tail=TAIL_BYTES, limit=FILE_LIMIT):
+    """Files the main Claude Code thread wrote or edited, newest first. Failed calls don't count."""
+    calls, results = [], {}
+    for line in _tail(path, tail):
+        if b'"tool_use"' not in line and b'"tool_result"' not in line:
+            continue
+        try:
+            event = json.loads(line)
+            content = event['message']['content']
+        except (ValueError, TypeError, KeyError, RecursionError):
+            continue
+        if not isinstance(content, list) or event.get('isSidechain'):
+            continue
+        for block in content:
+            if not isinstance(block, dict):
+                continue
+            if event.get('type') == 'assistant' and block.get('type') == 'tool_use' and block.get('name') in _CLAUDE_EDITS:
+                given = block.get('input') or {}
+                target = _absolute(given.get('file_path') or given.get('notebook_path'), event.get('cwd'))
+                if target:
+                    calls.append((block.get('id'), target, _CLAUDE_EDITS[block['name']], event.get('timestamp')))
+            elif event.get('type') == 'user' and block.get('type') == 'tool_result':
+                outcome = event.get('toolUseResult')
+                kind = outcome.get('type') if isinstance(outcome, dict) else None
+                results[block.get('tool_use_id')] = 'error' if block.get('is_error') else kind or 'ok'
+    edits = []
+    for ident, target, action, at in calls:
+        result = results.get(ident)
+        if result is None or result == 'error':
+            continue
+        if action == 'write':
+            action = 'create' if result == 'create' else 'update'
+        edits.append((target, action, at))
+    return changed_files(edits, limit)
+
+
+def _patch_targets(text):
+    """(path, action) for each file of an apply_patch body, a move reported at its new place."""
+    targets = []
+    for found in _PATCH_FILE.finditer(text or ''):
+        if found.group(3):
+            if targets:
+                targets[-1] = (found.group(3), 'update')
+            continue
+        targets.append((found.group(2), _PATCH_ACTIONS[found.group(1)]))
+    return targets
+
+
+def _patch_argument(arguments):
+    """The patch text inside a JSON function call: its `input`, or a `cmd`/`command` string or list."""
+    try:
+        given = json.loads(arguments) if isinstance(arguments, str) else None
+    except ValueError:
+        return None
+    if not isinstance(given, dict):
+        return None
+    for key in ('input', 'patch', 'cmd', 'command'):
+        value = given.get(key)
+        if isinstance(value, list):
+            value = next((v for v in value if isinstance(v, str) and '*** Begin Patch' in v), None)
+        if isinstance(value, str) and '*** Begin Patch' in value:
+            return value
+    return None
+
+
+def codex_files(lines):
+    """Files a Codex thread changed with apply_patch, newest first. Failed patches don't count."""
+    calls, results, cwd = [], {}, None
+    for line in lines or []:
+        if b'"turn_context"' not in line and b'"session_meta"' not in line and b'call' not in line:
+            continue
+        try:
+            event = json.loads(line)
+            payload = event['payload']
+        except (ValueError, TypeError, KeyError, RecursionError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        if event.get('type') in ('turn_context', 'session_meta'):
+            cwd = payload.get('cwd') if isinstance(payload.get('cwd'), str) else cwd
+            continue
+        if event.get('type') != 'response_item':
+            continue
+        if payload.get('type') in ('function_call_output', 'custom_tool_call_output'):
+            output = payload.get('output')
+            text = output if isinstance(output, str) else json.dumps(output, ensure_ascii=False)
+            failed = 'Success' not in (text or '') and re.search(r'(?i)\b(error|failed|rejected)\b', text or '')
+            results[payload.get('call_id')] = 'error' if failed else 'ok'
+            continue
+        body = payload.get('input') if payload.get('type') == 'custom_tool_call' else _patch_argument(payload.get('arguments'))
+        if not isinstance(body, str) or '*** Begin Patch' not in body:
+            continue
+        for target, action in _patch_targets(body):
+            path = _absolute(target, cwd)
+            if path:
+                calls.append((payload.get('call_id'), path, action, event.get('timestamp')))
+    return changed_files([(path, action, at) for ident, path, action, at in calls if results.get(ident) != 'error'])
 
 
 _CODEX_CMD = re.compile(r'exec_command\(\{\s*cmd\s*:\s*(`(?:[^`\\]|\\.)*`|"(?:[^"\\]|\\.)*"|\'(?:[^\'\\]|\\.)*\')')
@@ -230,7 +369,7 @@ def codex_commands(lines):
 def collect(address, program, adapter, session, executable=''):
     """Everything the profile window shows, each part read on its own."""
     import socket
-    result = {'machine': socket.gethostname(), 'processes': [], 'commands': [], 'errors': {}}
+    result = {'machine': socket.gethostname(), 'processes': [], 'commands': [], 'files': [], 'errors': {}}
     if re.fullmatch(r't[0-9a-z]+', address or '') and program:
         try:
             import bridge
@@ -246,10 +385,14 @@ def collect(address, program, adapter, session, executable=''):
                 import claude_adapter
                 project = claude_adapter._find_project(claude_adapter._read_state(claude_adapter._state_path(session)), session)
                 if project is not None:
-                    result['commands'] = claude_commands(Path(project) / (session + '.jsonl'))
+                    transcript = Path(project) / (session + '.jsonl')
+                    result['commands'] = claude_commands(transcript)
+                    result['files'] = claude_files(transcript)
             elif adapter == 'codex':
                 import codex_adapter
-                result['commands'] = codex_commands(codex_adapter.rollout_lines(session, executable or 'codex'))
+                lines = codex_adapter.rollout_lines(session, executable or 'codex')
+                result['commands'] = codex_commands(lines)
+                result['files'] = codex_files(lines)
         except Exception as error:  # noqa: BLE001
             result['errors']['commands'] = str(error)[:200] or '명령 기록을 읽을 수 없습니다.'
     return result
