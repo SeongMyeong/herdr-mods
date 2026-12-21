@@ -39,6 +39,26 @@ class BridgeTests(unittest.TestCase):
             self.assertEqual(result, {'nodes': [], 'detail':['A','B']})
 
     @posix_only
+    def test_sidebar_shells_read_one_table_for_every_agent_and_skip_helpers(self):
+        table = '\n'.join(f'{pid} {parent} {group} 501 Wed Dec  9 13:06:59 2026 S {command}'
+                          for pid, parent, group, command in [
+                              (50, 1, 50, '/bin/zsh'), (60, 50, 60, 'claude'), (70, 60, 70, 'npm run dev'),
+                              (71, 60, 71, 'caffeinate -i -t 300'), (72, 60, 72, 'git fsmonitor--daemon run'),
+                              (150, 1, 150, '/bin/zsh'), (160, 150, 160, 'claude')])
+        terminals = {'t3': {'address': 't3', 'state': 'live', 'pid': 50, 'foreground': {'pid': 60, 'name': 'claude'}},
+                     't4': {'address': 't4', 'state': 'live', 'pid': 150, 'foreground': {'pid': 160, 'name': 'claude'}}}
+        import processes
+        with patch.object(processes.os, 'geteuid', return_value=501), \
+                patch.object(processes, 'process_table', return_value=processes.parse_table(table)) as scan, \
+                patch.object(processes, 'process_version', side_effect=str), \
+                patch.object(self.bridge, 'terminal_for', side_effect=lambda a: terminals[a]):
+            result = self.bridge.shells([['t3', 'claude'], ['t4', 'claude'], ['../x', 'claude'], ['t5', '']])
+        scan.assert_called_once()
+        self.assertEqual(sorted(result), ['t3', 't4'])
+        self.assertEqual([(s['pid'], s['label']) for s in result['t3']], [(70, 'npm run dev')])
+        self.assertEqual(result['t4'], [])
+
+    @posix_only
     def test_process_list_uses_agent_ancestry_and_only_its_detached_jobs(self):
         terminal = {'address': 't3', 'state': 'live', 'pid': 50,
                     'foreground': {'pid': 60, 'name': 'codex'},

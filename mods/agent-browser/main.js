@@ -5,7 +5,7 @@ import { groupSpaces, childRows } from "./model.js";
 import { profiles, usageKey, text, hint, button, line, column, open, close, focusRow, python } from "./controls.js";
 import { HistoryView } from "./history.js";
 import { Forms } from "./forms.js";
-import { ProfileView } from "./profile.js";
+import { KIND_ICONS, ProfileView, ago } from "./profile.js";
 import { FilesView } from "./files.js";
 import { book, character, collection, observe, sessionKey } from "./characters.js";
 import { badge, openProfile, party, weaponTag } from "./party.js";
@@ -34,6 +34,9 @@ function pruneFiles(addresses) {
   setShared(changedKey, Object.fromEntries(Object.entries(all).filter(([a]) => addresses.has(a))));
 }
 const otherSection = "section:other-spaces";
+const SHELLS_MS = 5000;
+const localAgent = (row, remote) => row.isAgent && !remote && /^t[0-9a-z]+$/.test(row.address) &&
+  row.term.state === "live" && Boolean(row.processProgram);
 const treeIndent = 14;
 const disclosureWidth = 18;
 function pinnedIds() {
@@ -74,6 +77,8 @@ export default class AgentBrowser extends View {
     this.tree = !!shared(treeKey);
     this.cache = new Map();
     this.loading = new Set();
+    this.shells = new Map();    // agent terminal -> the shells it runs now
+    this.shellsAt = 0;
     if (this.p.mode === "history") {
       this.history = new HistoryView(cx,groups);
       return;
@@ -165,6 +170,28 @@ export default class AgentBrowser extends View {
     });
   }
 
+  // One process scan for every local agent: the shells each one started and still runs.
+  watchShells(seen, cx) {
+    if (this.shellsBusy || Date.now() - this.shellsAt < SHELLS_MS - 500) return;
+    const targets = seen.filter(({row,remote}) => localAgent(row,remote)).map(({row}) => [row.address,row.processProgram]);
+    if (!targets.length) {
+      if (this.shells.size) { this.shells.clear(); cx.notify(); }
+      return;
+    }
+    this.shellsBusy = true;
+    cx.spawn(async cx => {
+      try {
+        const r = await exec(python(), [appHome() + "/mods/agent-browser/bridge.py", "shells", JSON.stringify(targets)], {timeout:15000});
+        if (r.code !== 0) return;
+        const next = new Map(Object.entries(JSON.parse(r.stdout)).filter(([,list]) => Array.isArray(list) && list.length));
+        const before = JSON.stringify([...this.shells]);
+        this.shells = next;
+        if (JSON.stringify([...next]) !== before) cx.notify();
+      } catch { /* The sidebar keeps the last list until the next scan. */ }
+      finally { this.shellsBusy = false; this.shellsAt = Date.now(); }
+    });
+  }
+
   poll(cx) {
     if (this.profile) {
       if (!this.profile.selected) this.profile.update(cx);
@@ -185,6 +212,7 @@ export default class AgentBrowser extends View {
       observe(seen);
       pruneFiles(new Set(seen.filter(({row}) => row.session).map(({row}) => row.address)));
       this.syncSessions(seen.filter(item => !item.remote),cx);
+      this.watchShells(seen,cx);
     }
     const wanted = this.requests(all);
     const current = new Set(wanted.map(x => keyOf(x.row,x.detail)));
@@ -234,7 +262,8 @@ export default class AgentBrowser extends View {
     const t = theme(), padding = this.tree ? 11 + Math.min(depth,5) * treeIndent : 10;
     const body = line().pl(padding).pr(3).h(28).flex_none().rounded(4).hover(s => s.bg(t.hover));
     const connectable = !remote && profiles().some(p => p.enabled && p.adapter !== "none");
-    const expand = row.children.length || canRead(row);
+    const shells = row.isAgent && !remote ? this.shells.get(row.address) ?? [] : [];
+    const expand = row.children.length || canRead(row) || shells.length;
     if (expand) body.child(disclosure("fold-" + key, folded, (_e,cx) => this.toggle(key,cx), "하위 작업"));
     else body.child(div().w(disclosureWidth).flex_none());
     const icon = row.isAgent ? (depth ? "subagent" : "agent") : "terminal";
@@ -246,12 +275,13 @@ export default class AgentBrowser extends View {
     if (weapon) body.child(weaponTag("weapon-" + key, weapon, 10.5));
     body.child(badge(status));
     if (working) body.child(text(working + "개 작업 중",10).text_color(t.muted).tooltip("작업 중인 내부 서브에이전트 수"));
-    if (row.isAgent) {
-      body.child(button("profile-" + key, "정보", () => {
-        const data = book();
-        openProfile({row, space, status, model}, character(row, data, collection(data)));
-      }, "프로필 · 실행 중인 셸 · 최근 명령"));
-    }
+    const profile = () => {
+      const data = book();
+      openProfile({row, space, status, model}, character(row, data, collection(data)));
+    };
+    if (shells.length) body.child(text("셸 " + shells.length,10).flex_none().text_color(t.working)
+      .tooltip("이 에이전트가 실행 중인 셸\n" + shells.map(s => s.label || s.shown).join("\n")));
+    if (row.isAgent) body.child(button("profile-" + key, "정보", profile, "프로필 · 실행 중인 셸 · 최근 명령"));
     if (connectable) {
       const connect = () => open("bind", {address:row.address, token:row.term.labels?.["agent-browser.run"] || "",
         profileId:row.profile?.id, session:row.session});
@@ -259,6 +289,17 @@ export default class AgentBrowser extends View {
     }
     rows.push(body);
     if (folded) return rows;
+    const indent = this.tree ? padding + disclosureWidth + 6 + treeIndent : 34;
+    for (const shell of shells) {
+      const since = Number.isFinite(shell.startedAt) ? ago(shell.startedAt) : "";
+      const started = since && since !== "방금" ? since + "째" : since;
+      rows.push(line().id("shell-" + row.address + "-" + shell.pid).pl(indent).pr(3).h(25).flex_none().rounded(4)
+        .cursor_pointer().hover(s => s.bg(t.hover)).on_click(profile)
+        .tooltip(shell.shown + "\nPID " + shell.pid + (started ? " · " + started : "") + "\n눌러서 프로필에서 보기 · 종료")
+        .child(text(KIND_ICONS[shell.kind] || KIND_ICONS.shell,11).flex_none())
+        .child(text(shell.label || shell.shown,12).truncate().flex_1().min_w(0).text_color(t.muted))
+        .child(hint(started).flex_none()));
+    }
     if (canRead(row)) {
       const key = keyOf(row), entry = cached;
       if (entry?.error) rows.push(hint(entry.error).pl(padding+17).text_color(t.blocked));
@@ -349,7 +390,8 @@ export default class AgentBrowser extends View {
         if (!row.isAgent) return;
         const {status,working,preview,model} = this.activity(row);
         if (status === "working") group.running++;
-        items.push({space:group.space,row,status,working,preview,model});
+        items.push({space:group.space,row,status,working,preview,model,
+          shells:group.space.machine ? [] : this.shells.get(row.address) ?? []});
       });
     }
     const {pinned,others} = spaceSections(all);

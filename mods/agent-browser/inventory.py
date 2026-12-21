@@ -50,6 +50,9 @@ def internal(command):
     program = os.path.basename(words[0]).lower()
     if program == 'caffeinate':
         return True
+    # Git keeps a file watcher per repository; the agent never asked for it.
+    if 'fsmonitor--daemon' in words:
+        return True
     if program.startswith(('claude', 'codex')):
         return any(flag in word for word in words[1:3] for flag in _INTERNAL_FLAGS)
     return False

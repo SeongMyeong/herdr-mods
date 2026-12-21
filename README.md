@@ -95,6 +95,7 @@ python3 install.py --features all --activate
 | 🟡 **작업 중 2** | Two agents are working. Shells and idle agents do not count. |
 | 🔴 **요청중 1** | One agent needs input or approval. |
 | 🟣 **서브 2** | Two subagents are working. They have a separate count. |
+| 🟡 **셸 1** | On a card or a tree row: the agent is running one shell command it started, such as `npm run dev` or a build. Spaces lists each one under the agent (hover for the full command); click it to open the profile, where it can be stopped. Git and agent CLI helpers are left out. |
 
 Running agents come first, followed by requests, errors and parents with active subagents. **활동만** (Active only) keeps these visible. **전체** (All) also shows completed and idle agents across Spaces, most recent completion first. Opening a result keeps its position. Agents without a known completion time come last in this group.
 

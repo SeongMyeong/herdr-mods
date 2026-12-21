@@ -183,10 +183,10 @@ def has_run_token(pid, token):
     return False
 
 
-def owned_processes(terminal, program):
+def owned_processes(terminal, program, by_pid=None):
     if terminal['state'] != 'live':
         return []
-    by_pid = process_table()
+    by_pid = process_table() if by_pid is None else by_pid
     # Windows rows carry no owner. Ancestry from the terminal still scopes the list.
     uid = 0 if WINDOWS else os.geteuid()
     terminal_root = by_pid.get(terminal.get('pid'))
