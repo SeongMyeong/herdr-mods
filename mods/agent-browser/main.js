@@ -6,6 +6,7 @@ import { profiles, usageKey, text, hint, button, line, column, open, close, focu
 import { HistoryView } from "./history.js";
 import { Forms } from "./forms.js";
 import { ProfileView } from "./profile.js";
+import { FilesView } from "./files.js";
 import { book, character, collection, observe, sessionKey } from "./characters.js";
 import { badge, openProfile, party, weaponTag } from "./party.js";
 import { weaponOf } from "./weapons.js";
@@ -75,6 +76,10 @@ export default class AgentBrowser extends View {
     this.loading = new Set();
     if (this.p.mode === "history") {
       this.history = new HistoryView(cx,groups);
+      return;
+    }
+    if (this.p.mode === "files") {
+      this.files = new FilesView(cx,groups,this.p);
       return;
     }
     if (this.p.mode === "profile") this.profile = new ProfileView(this.p);
@@ -322,6 +327,7 @@ export default class AgentBrowser extends View {
 
   render() {
     if (this.history) return this.history.render();
+    if (this.files) return this.files.render();
     if (this.form) return this.form.render();
     if (this.profile) return this.profile.render();
     if (this.p.mode === "detail") return this.detail();

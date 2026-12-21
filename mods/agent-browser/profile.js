@@ -3,7 +3,7 @@
 import { div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
 import { appHome, checking, exec, notify, panes, run, setShared, theme, window } from "herdr";
-import { button, close, column, hint, line, python, text } from "./controls.js";
+import { button, close, column, hint, line, openFiles, python, text } from "./controls.js";
 import { portrait } from "./characters.js";
 import { weaponOf } from "./weapons.js";
 
@@ -12,7 +12,7 @@ export const KIND_ICONS = {node:"🟢", python:"🐍", java:"☕", container:"�
   search:"🔎", script:"📜", shell:"💻"};
 const STATUS = {ok:["✓","완료"], error:["✗","실패"], running:["⏳","실행 중"], background:["↻","백그라운드"]};
 const REFRESH_MS = 8000;
-const FILE_MARKS = {create:["＋","생성"], update:["✎","수정"], delete:["－","삭제"]};
+export const FILE_MARKS = {create:["＋","생성"], update:["✎","수정"], delete:["－","삭제"]};
 const EDITOR = "file-editor";
 
 // Opens the folder itself in the system's file manager: Finder, File Explorer or the desktop's own.
@@ -201,7 +201,10 @@ export class ProfileView {
   files(t) {
     const section = v_flex().gap(3);
     const list = this.data?.files ?? [];
-    section.child(line().child(text("작업한 파일",13).font_semibold()).child(hint(list.length ? list.length + "개 · 최근 순" : "")));
+    const head = line().child(text("작업한 파일",13).font_semibold()).child(hint(list.length ? list.length + "개 · 최근 순" : "").flex_1());
+    if (list.length) head.child(button("files-browser", "브라우저로 보기", () => { close(); openFiles(this.props.address); },
+      "작업 파일 브라우저 창에서 미리보며 열기"));
+    section.child(head);
     if (this.data?.errors?.commands) return section;
     if (!this.props.session) return section.child(hint("세션이 연결되면 이 에이전트가 만들거나 고친 파일이 표시됩니다."));
     if (!list.length) return section.child(hint("아직 만들거나 고친 파일이 없습니다."));
