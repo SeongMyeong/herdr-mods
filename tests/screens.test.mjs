@@ -359,6 +359,28 @@ test("the changed-files browser lists each agent's files, previews one and opens
   assert.ok(shown().includes("main.py") && !texts(browser.render()).includes("new.ts"), shown());
 });
 
+test("the Spaces tree lists the shells each local agent runs and opens its profile from one", async t => {
+  partyFixture();
+  const shells = {t2:[{pid:70, label:"npm run dev", kind:"node", shown:"npm run dev -- --port 3000", startedAt:Date.now() - 5*60000}]};
+  state.exec = (_cmd, args) => args[1] === "shells" ? {code:0, stdout:JSON.stringify(shells)} : {code:0, stdout:JSON.stringify(state.data)};
+  t.after(() => { delete state.exec; });
+  const screen = treeView();
+  screen.poll(cx); await flush();
+  const request = state.calls.find(c => c[1]?.[1] === "shells");
+  assert.deepEqual(JSON.parse(request[1][2]).map(([a]) => a), ["t1","t2","t3"], "one scan for every local agent");
+  const shown = texts(screen.render()).join(" | ");
+  assert.ok(shown.includes("셸 1") && shown.includes("npm run dev") && shown.includes("5분째"), shown);
+  assert.equal(shown.split("셸 1").length - 1, 2, "the tree row and the agent card both count it");
+  state.calls = [];
+  click(screen,"shell-t2-70");
+  assert.equal(state.calls.at(-1)[1].props.mode, "profile");
+  assert.equal(state.calls.at(-1)[1].props.address, "t2");
+  // The next scan finds the shell gone.
+  delete shells.t2;
+  screen.shellsAt = 0; screen.poll(cx); await flush();
+  assert.ok(!texts(screen.render()).join(" | ").includes("npm run dev"));
+});
+
 test("the sidebar publishes a Claude terminal's changed files for the header and forgets closed ones", async () => {
   state.shared = {}; state.calls = []; state.panes = [];
   state.spaces = [{id:"s1", name:"One"}];

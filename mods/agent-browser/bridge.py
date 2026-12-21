@@ -202,6 +202,27 @@ def process_action(address, program, stop=None):
     processes.stop_process(terminal, program, int(pid), identity, force=mode == 'kill')
 
 
+def shells(targets):
+    """The shells each agent terminal runs now, for the sidebar: one process table for all of them."""
+    import inventory
+    import processes
+    table = processes.process_table()
+    result = {}
+    for address, program in targets[:24]:
+        if not isinstance(address, str) or not re.fullmatch(r't[0-9a-z]+', address) or not program:
+            continue
+        try:
+            terminal = terminal_for(address)
+            if terminal.get('address') != address:
+                continue
+            items = inventory.running(processes.owned_processes(terminal, program, table))
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+        result[address] = [{k: item.get(k) for k in ('pid', 'label', 'kind', 'shown', 'startedAt')}
+                           for item in items if not item['internal'] and not item.get('nested')]
+    return result
+
+
 def hook(adapter, event):
     address = os.environ.get('HC_TERMINAL_ID')
     if not address or os.environ.get('HERDR_BROWSER_ADAPTER', adapter) != adapter:
@@ -347,6 +368,8 @@ def main(args):
     elif action == 'agent-profile':
         import inventory
         print(compact(inventory.collect(*args[:5])))
+    elif action == 'shells':
+        print(compact(shells(json.loads(args[0]))))
     elif action == 'process-list':
         print(compact(process_action(*args)))
     elif action == 'process-stop':

@@ -70,6 +70,9 @@ function card(item, hero, jump) {
   const info = v_flex().gap(2).flex_1().min_w(0);
   const label = line().child(text(spaceName,12.5).font_semibold().flex_1().min_w(0).truncate());
   if (working) label.child(text("서브 " + working,10.5).text_color(t.working));
+  const shells = item.shells ?? [];
+  if (shells.length) label.child(text("셸 " + shells.length,10.5).flex_none().text_color(t.working)
+    .tooltip("실행 중인 셸\n" + shells.map(s => s.label || s.shown).join("\n")));
   const wait = waitLabel(item);
   label.child(wait ? text(wait,11).flex_none().text_color(t.blocked) : badge(status));
   info.child(label);

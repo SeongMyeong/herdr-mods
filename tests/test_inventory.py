@@ -30,7 +30,8 @@ class InventoryTests(unittest.TestCase):
 
     def test_agent_cli_helpers_are_internal_and_wrapped_children_fold_into_their_job(self):
         for command in ('caffeinate -i -t 300', 'claude daemon run --origin transient',
-                        'claude bg-pty-host --bg-pty-host /tmp/x.sock', '/opt/codex app-server --listen unix://'):
+                        'claude bg-pty-host --bg-pty-host /tmp/x.sock', '/opt/codex app-server --listen unix://',
+                        '/usr/bin/git -c core.fsmonitor= fsmonitor--daemon run'):
             self.assertTrue(inventory.internal(command), command)
         for command in ('npm run dev', 'claude --print hi', WRAPPED):
             self.assertFalse(inventory.internal(command), command)
