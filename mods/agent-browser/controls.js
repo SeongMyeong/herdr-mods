@@ -21,6 +21,9 @@ export function open(mode, data = {}) {
     height: mode === "profile" ? 600 : wide ? 470 : 390, props:{...data, mode}});
 }
 export const close = () => closeOverlay(props().overlay);
+// The changed-files browser is a window: it stays open beside the terminals while you work.
+export const filesWindow = {mod:"agent-browser", kind:"window", key:"agent-browser.files", width:960, height:600};
+export const openFiles = terminal => openOverlay({...filesWindow, props:{mode:"files", terminal:terminal || null}});
 
 // appHome() stays on the host, so a drive letter or UNC prefix means Windows.
 // There the python.org and Store installs provide `python`, not `python3`.

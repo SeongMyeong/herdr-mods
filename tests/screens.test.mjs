@@ -267,6 +267,8 @@ test("the profile window lists the files the agent changed and opens one in its 
   assert.equal(state.shared["file-editor.open"].tab, "tab-1");
   assert.deepEqual(state.calls.find(c => c[0] === "pane.split"),
     ["pane.split", {pane:"p3", direction:"right", mod:"file-editor", props:{tab:"tab-1"}}]);
+  click(dialog,"files-browser");
+  assert.deepEqual(state.calls.at(-1)[1].props, {mode:"files", terminal:"t3"}, "the full list opens in the browser window");
 });
 
 const part = (screen,id) => elements(screen.render()).find(el => el.identifier === id);
@@ -286,8 +288,8 @@ function partyFixture() {
 }
 async function flush() { await Promise.all(jobs.splice(0)); }
 
-test("a Claude terminal's header navigates the files it changed, and Files follows the picked one", async () => {
-  const {editorHeader, editorFolder, fileEntries, filesTitle} = await import("../mods/file-path/file-location.js");
+test("a Claude terminal's header counts the files it changed and opens them in the browser window", async () => {
+  const {editorHeader, editorFolder, filesTitle} = await import("../mods/file-path/file-location.js");
   partyFixture();
   state.focused = {tab:"tab1"};
   state.spaces[0].active = true;
@@ -300,41 +302,61 @@ test("a Claude terminal's header navigates the files it changed, and Files follo
     {path:"/work/app/README.md", action:"update", created:false, exists:true},
     {path:"/work/app/old.txt", action:"delete", created:false, exists:false}]};
   assert.ok(texts(header.render()).some(s => s.includes("작업 파일 3")));
-  assert.equal(editorFolder(), null, "nothing is followed before a file is picked");
-  part(header,"agent-files").click({}, {...cx, stop_propagation(){}});
-  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/src/new.ts");
-  assert.ok(texts(header.render()).some(s => s.includes("1/3")));
-  const followed = editorFolder();
-  assert.deepEqual([followed.cwd, followed.name], ["/work/app/src", "new.ts"]);
-  assert.equal(fileEntries([{name:"a.ts",dir:false},{name:"new.ts",dir:false}])[0].name, "new.ts");
-  let copied;
-  const context = {...cx, stop_propagation(){}, write_to_clipboard(text){copied=text;}};
-  part(header,"copy-file-path").click({},context);
-  assert.equal(copied, "/work/app/src/new.ts");
-  part(header,"open-in-editor").click({},context);
-  assert.equal(state.shared["file-editor.open"].path, "/work/app/src/new.ts");
-  assert.deepEqual(state.calls.at(-1), ["pane.split",{pane:"p1",direction:"right",mod:"file-editor",props:{tab:"tab1"}}]);
-  // The path itself opens the file; 폴더 열기 opens its folder in Finder.
+  const ids = elements(header.render()).map(el => el.identifier).filter(Boolean);
+  assert.deepEqual(ids, ["agent-files"], "the terminal's header holds no file actions of its own");
+  const context = {...cx, stop_propagation(){}};
+  part(header,"agent-files").click({}, context);
+  const [, opened] = state.calls.at(-1);
+  assert.deepEqual([opened.mod, opened.kind, opened.key, opened.props], ["agent-browser", "window", "agent-browser.files", {mode:"files", terminal:"t9"}]);
+  assert.equal(editorFolder(), null, "the Files panel keeps its own folder");
   state.calls = [];
-  part(header,"file-folder").click({},context);
-  assert.deepEqual(state.calls.at(-1), ["pane.split",{pane:"p1",direction:"right",mod:"file-editor",props:{tab:"tab1"}}]);
-  part(header,"open-folder").click({},context);
+  part({render:()=>filesTitle()},"files-agent-files").click({},context);
+  assert.deepEqual(state.calls.at(-1)[1].props, {mode:"files", terminal:"t9"});
+});
+
+test("the changed-files browser lists each agent's files, previews one and opens it", async t => {
+  state.shared = {}; state.calls = [];
+  state.spaces = [{id:"local", name:"Project"}];
+  state.agents = [{address:"t3", space:"local", app:"claude"}, {address:"t4", space:"local", app:"codex"}];
+  state.panes = [{pane:"p3", tab:"tab-1", terminal:"t3"}, {pane:"p4", tab:"tab-2", terminal:"t4"}];
+  state.terminals = [
+    {address:"t3", state:"live", labels:{"agent-browser.session":JSON.stringify(["claude","","c-3"])}},
+    {address:"t4", state:"live", labels:{"agent-browser.session":JSON.stringify(["codex","","x-4"])}}];
+  state.shared[key] = [{id:"cc",name:"Claude",argv:["claude"],adapter:"claude",enabled:true},
+    {id:"codex",name:"Codex",argv:["codex"],adapter:"codex",enabled:true}];
+  const now = new Date().toISOString();
+  const files = {
+    "c-3":[{path:"/work/app/src/new.ts", name:"new.ts", folder:"/work/app/src", action:"update", created:true, edits:2, at:now, exists:true},
+      {path:"/work/app/logo.png", name:"logo.png", folder:"/work/app", action:"update", created:false, edits:1, at:now, exists:true},
+      {path:"/work/app/old.md", name:"old.md", folder:"/work/app", action:"delete", created:false, edits:1, at:now, exists:false}],
+    "x-4":[{path:"/work/api/main.py", name:"main.py", folder:"/work/api", action:"update", created:false, edits:1, at:now, exists:true}]};
+  state.exec = (_cmd, args) => {
+    if (args[1] === "agent-profile") return {code:0, stdout:JSON.stringify({processes:[], commands:[], errors:{}, files:files[args[5]]})};
+    if (args[0] === "-c") return {code:0, stdout:args[2].endsWith(".png") ? "\0" : "export const a = 1;\nexport const b = 2;"};
+    return {code:0, stdout:"{}"};
+  };
+  t.after(() => { delete state.exec; state.panes = []; });
+  const browser = view({mode:"files", terminal:"t3"});
   await flush();
+  const requests = state.calls.filter(c => c[1]?.[1] === "agent-profile").map(c => c[1].slice(1));
+  assert.deepEqual(requests[0], ["agent-profile", "", "", "claude", "c-3", ""], "only the session's files are read, no processes");
+  const shown = () => texts(browser.render()).join(" | ");
+  assert.ok(shown().includes("new.ts") && shown().includes("old.md") && shown().includes("3개"), shown());
+  assert.ok(shown().includes("export const b = 2;"), "the newest file is selected and previewed");
+  click(browser,"files-open");
+  assert.equal(state.shared["file-editor.open"].path, "/work/app/src/new.ts");
+  assert.equal(state.shared["file-editor.open"].tab, "tab-1");
+  click(browser,"files-folder"); await flush();
   assert.deepEqual(state.calls.find(c => c[0] === "open"), ["open",["--","/work/app/src"]]);
-  part(header,"agent-file-prev").click({},context);
-  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/old.txt", "wraps around to the oldest");
-  assert.ok(elements(header.render()).some(el => el.identifier === "open-folder"), "a deleted file's folder still opens");
-  const ids = elements(header.render()).map(el => el.identifier);
-  assert.ok(!ids.includes("open-in-editor") && !ids.includes("reveal-in-finder"), "a deleted file only offers its path");
-  part(header,"agent-file-next").click({},context);
-  part(header,"agent-file-next").click({},context);
-  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/README.md");
-  part(header,"agent-file-close").click({},context);
-  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, undefined);
-  assert.equal(editorFolder(), null);
-  const title = {render:()=>filesTitle()};
-  part(title,"files-agent-files").click({},context);
-  assert.equal(state.shared["agent-browser.file-pick.v1"].t9, "/work/app/src/new.ts");
+  click(browser,"files-row-1"); await flush();
+  assert.ok(shown().includes("텍스트가 아닌 파일"), shown());
+  click(browser,"files-row-2"); await flush();
+  const ids = () => elements(browser.render()).map(el => el.identifier);
+  assert.ok(shown().includes("삭제되었거나") && !ids().includes("files-open") && !ids().includes("files-reveal"));
+  assert.ok(ids().includes("files-copy") && ids().includes("files-folder"), "a deleted file's path and folder stay");
+  click(browser,"files-agent-t4"); await flush();
+  assert.deepEqual(state.calls.filter(c => c[1]?.[1] === "agent-profile").at(-1)[1].slice(4), ["codex", "x-4", "codex"]);
+  assert.ok(shown().includes("main.py") && !texts(browser.render()).includes("new.ts"), shown());
 });
 
 test("the sidebar publishes a Claude terminal's changed files for the header and forgets closed ones", async () => {
