@@ -121,8 +121,12 @@ class InstallTests(unittest.TestCase):
     def test_top_nav_points_the_bar_at_a_private_copy_with_its_buttons(self):
         layout = sample_layout()
         layout["children"].insert(0, {"type": "block", "id": "tabs", "content": {"mod": "tabs"}})
+        layout["children"].append({"type": "stack", "id": "panel-body", "active": "files", "children": [
+            {"type": "block", "id": "files", "content": {"mod": "files"}}]})
         save(self.base, layout)
         self.tabs_mod()
+        (self.app / "mods/git-panel").mkdir(parents=True)
+        (self.app / "mods/git-panel/main.js").write_text("export default class {}")
         original = (self.app / "mods/tabs/main.js").read_text()
         self.cli("--features", "top-nav")
         custom = load(self.app / "layouts/herdr-custom.json")
@@ -136,6 +140,11 @@ class InstallTests(unittest.TestCase):
         self.assertIn(self.TAB_NEW + '.child(topNav("top-nav-tabs", cx))', text)
         self.assertIn("\n  render(cx) {", text, "the bar hands its draw context on")
         self.assertEqual((self.app / "mods/tabs/main.js").read_text(), original, "the original stays")
+        self.assertEqual(custom["children"][-1]["children"][-1], {"id": "git-panel", "type": "block",
+                                                                  "content": {"mod": "git-panel"}},
+                         "Herdr's Git panel docks in the side panel")
+        self.assertEqual((self.app / "mods/git-panel/main.js").read_text(), "export default class {}",
+                         "and stays Herdr's")
         self.assertFalse(self.codex.exists())
         # A Herdr update that moves the spot keeps the original bar.
         (self.app / "mods/tabs/main.js").write_text("row.child(other)")

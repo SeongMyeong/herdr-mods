@@ -20,6 +20,7 @@
 | **4** | [DB Browser](#db-browser) | MySQL、MariaDB、PostgreSQL、Oracle、SQLite に接続し、テーブルの閲覧と編集、SQL の実行 |
 | **5** | [Agent Ports](#agent-ports) | Agent Browser アドオン · エージェントのシェルが開いたポートを表示し、ブラウザーで開く |
 | **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser アドオン · 複数のエージェントが同じファイルを変更すると警告 |
+| **7** | [Top Navigator](#top-nav) | タブバーのボタン · Run/DB/Git パネル、返答待ちのエージェント、ターミナルで動くサーバー |
 | **0** | すべて | 今回の配布版に含まれる機能をすべてインストール |
 
 <a id="install"></a>
@@ -73,6 +74,7 @@ python3 install.py --features all --activate
 
 - 番号の代わりに `--features agent-browser`、`--features file-path`、`--features agent-browser,file-path` も使えます。
 - 5〜6 の[アドオン](#addons)には Agent Browser が必要です。初回は `--features agent-browser,agent-ports,agent-conflicts` のように一緒に選んでください。
+- 7 の Top Navigator は Herdr 標準のタブバーがあるレイアウトで使えます。**서버**（サーバー）ボタンには [Agent Ports](#agent-ports) が必要です。
 - `--activate` を省略すると、ファイルのインストール後にレイアウト切り替え用のコマンドが表示されます。自動化する場合は `--features` を明示してください。対話できない環境で選択を省略すると、インストール済みの機能が更新されます。初回は Agent Browser のみが入ります。
 - 現在のレイアウトが対応していない場合は `--layout main` を追加します。Agent Browser には同じ階層の Spaces と Agents ブロック、File Path には対応するターミナルヘッダーまたは Files パネルが必要です。
 - 初回に Agent Browser を含めると `agent-browser`、File Path のみの場合は `herdr-custom` というレイアウトが作られます。機能を追加しても名前は変わりません。元に戻すには Herdr で以前のレイアウトを選びます。
@@ -259,6 +261,20 @@ File Path は対応するパネルを `agent-browser-pane` または `agent-brow
 - パスワードは接続するときに尋ねます。接続に成功すると、macOS のキーチェーン、Windows アカウント用に暗号化したファイル(DPAPI)、Linux の `secret-tool` のいずれかに保存します。接続一覧のファイルには書かず、コマンドの引数としても渡しません。`secret-tool` のない Linux では、Herdr を開き直すたびに尋ねます。
 
 Oracle への接続と Windows での動作は、自動テストでのみ確認しています。実際のサーバーで動作が違う場合は Issue でお知らせください。
+
+<a id="top-nav"></a>
+## Top Navigator · タブバーのボタン
+
+タブバーの **Files**・**Changes** の横にボタンを追加します。Herdr のタブバー自体は変更せず、ボタンを加えたコピー（`mods/top-nav-<バー>`）をレイアウトが使うようにします。
+
+| ボタン | 内容 |
+| --- | --- |
+| **Run** · **DB** | [Run Configurations](#run-configs) や [DB Browser](#db-browser) のパネルを開閉します。その機能がインストールされているときだけ表示されます。 |
+| **Git** | どのレイアウトにもなかった Herdr 標準の Git パネル（ブランチグラフ · Fetch · Pull · Push · コミット）。Top Navigator をインストールするとサイドパネルに入ります。 |
+| **● 응답 N** · **● 완료 N** | 返答や承認を待つエージェント（赤）と、見ていない間に終わったエージェント。ホバーで待ち時間の長い順に一覧、クリックするたびに次のエージェントへ移動します。いないときは表示されません。 |
+| **서버 N** | [Agent Ports](#agent-ports) があるとき、Herdr のターミナルとその配下のプログラムが待ち受ける TCP ポートの一覧。ホバーして行をクリックするとブラウザで開き、**터미널** で実行中のターミナルへ移動します。エージェント CLI 自身のポートは除きます。10 秒ごとに確認します。 |
+
+Herdr の更新でタブバーが変わりボタンを入れる場所が見つからない場合、インストーラーは元のタブバーをそのまま使い、その旨を表示します。
 
 <a id="addons"></a>
 ## Agent Browser アドオン

@@ -281,6 +281,7 @@ def add_file_locations(app, layout, files, owned, update):
 
 
 TOP_NAV = "top-nav"
+GIT_PANEL = "git-panel"
 # Each tab bar Top Navigator extends, and the spot in it where its buttons go (beside Files and
 # Changes). A bar whose text no longer has that spot keeps Herdr's original.
 TOP_BARS = {
@@ -339,6 +340,9 @@ def add_top_nav(app, layout, files, owned, update):
         linked.append(name)
     if not linked:
         raise InstallError("Top Navigator needs a tabs, sheet-tabs or agent-usage-tabs bar. Try --layout main.")
+    # Herdr ships a Git panel no layout shows: dock it beside the others, for the Git button.
+    if (app / "mods" / GIT_PANEL / "main.js").is_file():
+        add_panel(GIT_PANEL, ())(app, layout, files, owned, False)
 
 
 def windows_python():

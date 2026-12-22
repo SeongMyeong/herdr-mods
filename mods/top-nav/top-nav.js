@@ -4,8 +4,10 @@ import { div, svg } from "gpui-kit";
 import { HoverCard, h_flex, v_flex } from "gpui-base";
 import { agents, appHome, checking, exec, layout, readTextFile, run, theme, window } from "herdr";
 
-// Panels other Herdr Mods dock in the side panel's stack; a button shows for each one present.
-const PANELS = [["run-configs", "Run", "run.svg", "Run Configurations"], ["db-browser", "DB", "db.svg", "DB Browser"]];
+// Panels docked in the side panel's stack: other Herdr Mods', and Herdr's own Git panel that the
+// installer adds. A button shows for each one present. Icons without a folder are Top Navigator's.
+const PANELS = [["run-configs", "Run", "run.svg", "Run Configurations"], ["db-browser", "DB", "db.svg", "DB Browser"],
+  ["git-panel", "Git", "mods/git-panel/graph.svg", "Git (브랜치 · 기록 · 커밋)"]];
 
 function find(node, id) {
   if (!node || typeof node !== "object") return null;
@@ -34,10 +36,13 @@ export function navButton(id, label, icon, tip, on, action) {
 export function panelButtons(mod) {
   const root = layout(), panel = find(root, "panel"), body = find(root, "panel-body");
   if (!body || body.type !== "stack") return [];
-  const present = new Set((body.children ?? []).map(child => child.id));
-  return PANELS.filter(([id]) => present.has(id)).map(([id, label, icon, title]) => {
+  // By the mod a block shows: the installer renames a block whose id is taken.
+  const blocks = new Map((body.children ?? []).map(child => [child.content?.mod, child.id]));
+  return PANELS.filter(([name]) => blocks.has(name)).map(([name, label, icon, title]) => {
+    const id = blocks.get(name);
     const on = Boolean(panel && !panel.hidden && body.active === id);
-    return navButton(`nav-panel-${id}`, label, `mods/${mod}/${icon}`, on ? title + " 닫기" : title + " 열기", on, () => {
+    const path = icon.includes("/") ? icon : `mods/${mod}/${icon}`;
+    return navButton(`nav-panel-${name}`, label, path, on ? title + " 닫기" : title + " 열기", on, () => {
       if (on) run("layout.hide", {id:"panel"});
       else { run("layout.select", {stack:"panel-body", child:id}); run("layout.show", {id:"panel"}); }
     });

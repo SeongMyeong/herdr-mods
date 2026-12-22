@@ -46,6 +46,13 @@ test("a button opens each Herdr Mods panel the side panel holds, and closes the 
   state.layout = panelLayout(["files", "db-browser"], "db-browser", true);
   part("nav-panel-db-browser").click({}, cx);
   assert.deepEqual(state.calls.at(-1), ["layout.show", {id:"panel"}], "a hidden panel opens again");
+  state.calls = [];
+  state.layout = panelLayout(["files", "git-panel"], "files");
+  state.layout.children[0].children[0].children[1].id = "git-panel-2";
+  const git = part("nav-panel-git-panel");
+  assert.equal(elements(git).find(el => el.svgPath)?.svgPath, "mods/git-panel/graph.svg", "Herdr's own icon");
+  git.click({}, cx);
+  assert.deepEqual(state.calls[0], ["layout.select", {stack:"panel-body", child:"git-panel-2"}], "found by its mod");
 });
 
 test("agents waiting on you show by kind, longest first, and each click goes to the next one", () => {
