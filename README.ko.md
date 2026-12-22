@@ -12,7 +12,7 @@
 
 <sub>Herdr에서 예시 데이터로 촬영한 화면입니다. 비교하기 쉽도록 두 캐릭터의 미리보기와 세션 기록 창을 나란히 배치했습니다.</sub>
 
-[Herdr](https://github.com/herdrdev/herdr-app)에서 쓸 수 있는 네 가지 모드와 Agent Browser 애드온 세 가지입니다. 필요한 기능만 골라 설치하고 나중에 같은 설치기로 [다른 기능을 추가](#update)할 수 있습니다.
+[Herdr](https://github.com/herdrdev/herdr-app)에서 쓸 수 있는 네 가지 모드와 Agent Browser 애드온 두 가지입니다. 필요한 기능만 골라 설치하고 나중에 같은 설치기로 [다른 기능을 추가](#update)할 수 있습니다.
 
 | 입력 | 설치할 기능 | 달라지는 부분 |
 |:---:|---|---|
@@ -20,9 +20,8 @@
 | **2** | [File Path](#file-location) | 열린 파일의 경로를 확인하고 Files나 Finder, 파일 탐색기에서 찾을 수 있습니다. |
 | **3** | [Run Configurations](#run-configs) | 서버 실행 구성을 저장하고 JDK와 Node 버전, 프로필을 지정해 실행하거나 디버그합니다. |
 | **4** | [DB Browser](#db-browser) | MySQL, MariaDB, PostgreSQL, Oracle, SQLite에 접속해 테이블을 보고 고치고 SQL을 실행합니다. |
-| **5** | [Agent Diff](#agent-diff) | Agent Browser 애드온 · 작업 파일의 바뀐 줄 수와 변경 내용(diff)을 보여줍니다. |
-| **6** | [Agent Ports](#agent-ports) | Agent Browser 애드온 · 에이전트 셸이 연 포트를 표시하고 브라우저로 바로 엽니다. |
-| **7** | [Agent Conflicts](#agent-conflicts) | Agent Browser 애드온 · 여러 에이전트가 같은 파일을 고치면 경고합니다. |
+| **5** | [Agent Ports](#agent-ports) | Agent Browser 애드온 · 에이전트 셸이 연 포트를 표시하고 브라우저로 바로 엽니다. |
+| **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser 애드온 · 여러 에이전트가 같은 파일을 고치면 경고합니다. |
 | **0** | **전체 설치** | 현재 배포본에 들어 있는 모든 기능을 설치합니다. |
 
 <a id="install"></a>
@@ -89,7 +88,7 @@ python3 install.py --features all --activate
 ```
 
 - 번호 대신 `--features agent-browser`, `--features file-path` 또는 `--features agent-browser,file-path`도 사용할 수 있습니다.
-- 5~7번 [애드온](#addons)은 Agent Browser가 필요합니다. 처음이라면 `--features agent-browser,agent-diff,agent-ports,agent-conflicts`처럼 함께 고르세요.
+- 5~6번 [애드온](#addons)은 Agent Browser가 필요합니다. 처음이라면 `--features agent-browser,agent-ports,agent-conflicts`처럼 함께 고르세요.
 - `--activate`를 빼면 파일만 설치하고 마지막에 레이아웃 전환 명령을 표시합니다. 자동화에서는 `--features`로 선택을 명시하세요. 메뉴를 사용할 수 없는 환경에서 선택 옵션을 생략하면 기존 설치 기능을 업데이트하며, 첫 설치는 Agent Browser만 설치합니다.
 - 현재 레이아웃이 호환되지 않으면 `--layout main`을 추가해 기본 레이아웃에서 시작하세요. Agent Browser는 같은 영역의 Spaces와 Agents 블록이 필요합니다. File Path는 호환되는 터미널 헤더나 Files 패널이 필요합니다.
 - 처음에 Agent Browser를 포함하면 `agent-browser`, File Path만 선택하면 `herdr-custom`이라는 개인 레이아웃이 만들어집니다. 이후 기능을 추가해도 이 이름은 유지됩니다. 원래 화면으로 돌아가려면 Herdr 레이아웃 선택기에서 이전 레이아웃을 고르세요.
@@ -303,16 +302,7 @@ Oracle 연결과 Windows에서의 동작은 자동 테스트로만 확인했습�
 <a id="addons"></a>
 ## Agent Browser 애드온
 
-아래 세 기능은 **Agent Browser에 붙는 애드온**입니다. Agent Browser와 함께 설치해야 하며(`--features agent-browser,agent-diff`처럼), 이미 Agent Browser가 있다면 애드온만 골라 추가하면 됩니다. 애드온은 `mods/<이름>` 폴더에 Python 도우미만 설치하고 레이아웃이나 Agent Browser 파일은 바꾸지 않습니다. Agent Browser가 30초 안에 폴더를 찾아 해당 화면을 켜므로 Herdr를 다시 시작할 필요가 없습니다. 지우려면 그 폴더를 삭제하세요.
-
-<a id="agent-diff"></a>
-### 🧾 Agent Diff · 작업 파일의 변경 내용 보기
-
-[작업 파일 브라우저](#file-location)에서 에이전트가 고친 파일마다 바뀐 줄 수(**+12 −3**)를 보여 주고, 파일을 고르면 **변경 내용** 탭에 git diff를 색으로 표시합니다. **파일 내용** 탭에서는 기존처럼 파일 자체를 미리 봅니다.
-
-- 기준은 그 저장소의 `HEAD`입니다. 커밋 전 변경(스테이징 여부와 무관)과 새 파일, 삭제한 파일을 모두 보여 줍니다.
-- 이미 커밋했거나 되돌린 파일은 "HEAD와 차이가 없습니다"로, git 저장소 밖의 파일은 그렇다고 표시합니다.
-- `git`이 PATH에 있어야 합니다. 큰 변경은 앞부분 256KB만 보여 줍니다.
+아래 두 기능은 **Agent Browser에 붙는 애드온**입니다. Agent Browser와 함께 설치해야 하며(`--features agent-browser,agent-ports`처럼), 이미 Agent Browser가 있다면 애드온만 골라 추가하면 됩니다. 애드온은 `mods/<이름>` 폴더에 Python 도우미만 설치하고 레이아웃이나 Agent Browser 파일은 바꾸지 않습니다. Agent Browser가 30초 안에 폴더를 찾아 해당 화면을 켜므로 Herdr를 다시 시작할 필요가 없습니다. 지우려면 그 폴더를 삭제하세요.
 
 <a id="agent-ports"></a>
 ### 🔌 Agent Ports · 에이전트가 연 포트 바로 열기

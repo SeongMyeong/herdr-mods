@@ -10,7 +10,7 @@
 
 *Luna 正在检查结账流程，Miru 在等你选定按钮颜色。点击 Miru 就能在 `design-kit` 中回复。你也可以从右侧的历史记录中恢复 Nova 的会话，继续撰写版本说明。示例图将两张悬浮卡片和历史记录窗口并排展示。*
 
-这里有四个为 [Herdr](https://github.com/herdrdev/herdr-app) 开发的社区扩展和三个 Agent Browser 附加组件。可以在同一个布局中一起使用，也可以先安装一部分，[以后再添加其他的](#update)。
+这里有四个为 [Herdr](https://github.com/herdrdev/herdr-app) 开发的社区扩展和两个 Agent Browser 附加组件。可以在同一个布局中一起使用，也可以先安装一部分，[以后再添加其他的](#update)。
 
 | 编号 | 功能 | 用途 |
 |:---:|---|---|
@@ -18,9 +18,8 @@
 | **2** | [File Path](#file-location) | 在 Herdr 的 Files 中定位生成的文件，复制绝对路径，或在 Finder、文件资源管理器中选中文件。 |
 | **3** | [Run Configurations](#run-configs) | 保存各个服务的启动方式，指定 JDK 或 Node 版本和 Profile，然后运行或调试。 |
 | **4** | [DB Browser](#db-browser) | 连接 MySQL、MariaDB、PostgreSQL、Oracle 或 SQLite，查看和修改表数据，执行 SQL。 |
-| **5** | [Agent Diff](#agent-diff) | Agent Browser 附加组件：显示改动文件的变更行数和差异（diff）。 |
-| **6** | [Agent Ports](#agent-ports) | Agent Browser 附加组件：显示智能体 Shell 监听的端口，一键在浏览器中打开。 |
-| **7** | [Agent Conflicts](#agent-conflicts) | Agent Browser 附加组件：多个智能体修改同一文件时发出提醒。 |
+| **5** | [Agent Ports](#agent-ports) | Agent Browser 附加组件：显示智能体 Shell 监听的端口，一键在浏览器中打开。 |
+| **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser 附加组件：多个智能体修改同一文件时发出提醒。 |
 | **0** | 全部安装 | 安装当前版本包含的所有功能。 |
 
 <a id="install"></a>
@@ -73,7 +72,7 @@ python3 install.py --features all --activate
 ```
 
 - 也可以用功能 ID 指定安装项，例如 `--features agent-browser`、`--features file-path` 或 `--features agent-browser,file-path`。
-- 5～7 号[附加组件](#addons)需要 Agent Browser。首次安装请一起选择，例如 `--features agent-browser,agent-diff,agent-ports,agent-conflicts`。
+- 5～6 号[附加组件](#addons)需要 Agent Browser。首次安装请一起选择，例如 `--features agent-browser,agent-ports,agent-conflicts`。
 - 省略 `--activate` 会安装文件并打印布局切换命令。自动化脚本应显式传入 `--features`。如果没有交互式终端且未指定功能，安装程序会更新已安装的功能，首次安装时只安装 Agent Browser。
 - 如果当前布局不兼容，请加上 `--layout main`。Agent Browser 需要同级的 Spaces 和 Agents 区块。File Path 需要兼容的终端标题栏或 Files 面板。
 - 首次安装时，如果选中了 Agent Browser，布局名为 `agent-browser`。如果只选 File Path，布局名为 `herdr-custom`。后续添加功能时名称保持不变。在 Herdr 中选回之前的布局即可恢复原界面。
@@ -264,16 +263,7 @@ Oracle 连接和 Windows 上的运行只通过了自动测试。如果在真实�
 <a id="addons"></a>
 ## Agent Browser 附加组件
 
-下面三项是 **Agent Browser 的附加组件**。请与它一起安装（例如 `--features agent-browser,agent-diff`），或在已安装 Agent Browser 时只添加附加组件。附加组件只会在 `mods/<名称>` 中安装 Python 辅助脚本，不修改布局和 Agent Browser 的文件。Agent Browser 会在 30 秒内发现该文件夹并启用对应界面，无需重启 Herdr。删除该文件夹即可卸载。
-
-<a id="agent-diff"></a>
-### 🧾 Agent Diff · 查看改动文件的变更内容
-
-在[改动文件浏览器](#file-location)中，每个文件会显示变更行数（**+12 −3**），选中文件后 **변경 내용**（变更内容）标签页以彩色显示 git diff。**파일 내용**（文件内容）标签页仍可预览文件本身。
-
-- 以该仓库的 `HEAD` 为基准：显示未提交的修改（无论是否暂存）、新文件和已删除的文件。
-- 已提交或已还原的文件会提示与 HEAD 无差异；git 仓库外的文件也会说明。
-- 需要 PATH 中有 `git`。较大的差异只显示前 256KB。
+下面两项是 **Agent Browser 的附加组件**。请与它一起安装（例如 `--features agent-browser,agent-ports`），或在已安装 Agent Browser 时只添加附加组件。附加组件只会在 `mods/<名称>` 中安装 Python 辅助脚本，不修改布局和 Agent Browser 的文件。Agent Browser 会在 30 秒内发现该文件夹并启用对应界面，无需重启 Herdr。删除该文件夹即可卸载。
 
 <a id="agent-ports"></a>
 ### 🔌 Agent Ports · 直接打开智能体开启的端口

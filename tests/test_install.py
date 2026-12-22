@@ -58,8 +58,7 @@ class InstallTests(unittest.TestCase):
             (self.source / file).write_text("{}" if file == "mod.json" else "v1\n")
         for mod, names in {"run-configs": ("mod.json", "main.js", "model.js", "runs.py"),
                            "db-browser": ("mod.json", "main.js", "engine.js", "sql.js", "db.py"),
-                           "agent-diff": ("diff.py",), "agent-ports": ("ports.py",),
-                           "agent-conflicts": ("conflicts.py",)}.items():
+                           "agent-ports": ("ports.py",), "agent-conflicts": ("conflicts.py",)}.items():
             (self.package / "mods" / mod).mkdir()
             for file in names:
                 (self.package / "mods" / mod / file).write_text("{}" if file == "mod.json" else mod + " v1\n")
@@ -294,24 +293,24 @@ class InstallTests(unittest.TestCase):
         self.assertEqual((self.app / "mods/run-configs/runs.py").read_text(), "run-configs v1\n")
 
     def test_add_ons_need_agent_browser_and_install_as_plain_helper_folders(self):
-        result = self.cli("--features", "agent-diff", success=False)
+        result = self.cli("--features", "agent-ports", success=False)
         self.assertIn("Agent Browser", result.stderr)
-        self.assertIn("--features agent-browser,agent-diff", result.stderr)
+        self.assertIn("--features agent-browser,agent-ports", result.stderr)
         self.assertFalse((self.app / "mods").exists(), "nothing is written")
-        self.cli("--features", "agent-browser,agent-diff")
+        self.cli("--features", "agent-browser,agent-ports")
         layout = load(self.output)
-        self.assertEqual(sorted(p.name for p in (self.app / "mods/agent-diff").iterdir()), ["diff.py"],
+        self.assertEqual(sorted(p.name for p in (self.app / "mods/agent-ports").iterdir()), ["ports.py"],
                          "no mod.json: Herdr leaves the helper folder alone")
         # An add-on added later keeps the others and leaves the layout and Agent Browser as they are.
         (self.source / "main.js").write_text("v2\n")
-        (self.package / "mods/agent-diff/diff.py").write_text("agent-diff v2\n")
-        self.cli("--features", "agent-ports")
+        (self.package / "mods/agent-ports/ports.py").write_text("agent-ports v2\n")
+        self.cli("--features", "agent-conflicts")
         self.assertEqual(load(self.output), layout)
         self.assertEqual((self.installed / "main.js").read_text(), "v1\n")
-        self.assertEqual((self.app / "mods/agent-diff/diff.py").read_text(), "agent-diff v1\n")
         self.assertEqual((self.app / "mods/agent-ports/ports.py").read_text(), "agent-ports v1\n")
+        self.assertEqual((self.app / "mods/agent-conflicts/conflicts.py").read_text(), "agent-conflicts v1\n")
         self.assertEqual(load(self.app / ".agent-browser-install.json")["features"],
-                         ["agent-browser", "agent-diff", "agent-ports"])
+                         ["agent-browser", "agent-ports", "agent-conflicts"])
         listing = self.cli("--list").stdout
         self.assertIn("Agent Conflicts (agent-conflicts)", listing)
         self.assertIn("Agent Browser 필요", listing)
@@ -350,7 +349,7 @@ class InstallTests(unittest.TestCase):
             layout["children"].append({"type":"block","id":"clock","content":{"mod":"clock"}})
 
         installer.FEATURES["clock"] = installer.Feature("Clock", "시계", ("clock",), add_clock)
-        selected = installer.selections("8")
+        selected = installer.selections("7")
         self.assertEqual(selected, ["clock"])
         target, mods, enabled = installer.install(self.app,None,None,selected)
         self.assertEqual(mods, ["clock"])
@@ -359,7 +358,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(combined[0], target)
         self.assertIn("clock",combined[1])
         self.assertEqual(combined[2], ["agent-browser","file-path","run-configs","db-browser",
-                                       "agent-diff","agent-ports","agent-conflicts","clock"])
+                                       "agent-ports","agent-conflicts","clock"])
 
     def test_uses_the_same_xdg_profile_as_herdr(self):
         config_root = self.package.parent / "xdg"

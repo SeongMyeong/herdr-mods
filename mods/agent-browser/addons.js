@@ -1,10 +1,10 @@
-// Add-ons are installed on their own (install.py --features agent-diff, ...). Each is a folder of
+// Add-ons are installed on their own (install.py --features agent-ports, ...). Each is a folder of
 // helpers beside this mod. Herdr confines JS imports to one mod, so the views stay here and light
 // up once their helper is found; installing one later needs no restart.
 import { appHome, checking, readTextFile } from "herdr";
 import { python } from "./controls.js";
 
-export const ADDONS = {"agent-diff":"diff.py", "agent-ports":"ports.py", "agent-conflicts":"conflicts.py"};
+export const ADDONS = {"agent-ports":"ports.py", "agent-conflicts":"conflicts.py"};
 const PROBE_MS = 30000;
 const found = new Map();
 let probedAt = 0, probing = false;

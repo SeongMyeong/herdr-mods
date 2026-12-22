@@ -18,9 +18,8 @@
 | **2** | [File Path](#file-location) | 生成したファイルを Herdr の Files で表示、絶対パスをコピー、Finder やエクスプローラーで選択 |
 | **3** | [Run Configurations](#run-configs) | サーバーの起動方法を保存し、JDK や Node のバージョンとプロファイルを指定して実行、デバッグ |
 | **4** | [DB Browser](#db-browser) | MySQL、MariaDB、PostgreSQL、Oracle、SQLite に接続し、テーブルの閲覧と編集、SQL の実行 |
-| **5** | [Agent Diff](#agent-diff) | Agent Browser アドオン · 作業ファイルの変更行数と差分（diff） |
-| **6** | [Agent Ports](#agent-ports) | Agent Browser アドオン · エージェントのシェルが開いたポートを表示し、ブラウザーで開く |
-| **7** | [Agent Conflicts](#agent-conflicts) | Agent Browser アドオン · 複数のエージェントが同じファイルを変更すると警告 |
+| **5** | [Agent Ports](#agent-ports) | Agent Browser アドオン · エージェントのシェルが開いたポートを表示し、ブラウザーで開く |
+| **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser アドオン · 複数のエージェントが同じファイルを変更すると警告 |
 | **0** | すべて | 今回の配布版に含まれる機能をすべてインストール |
 
 <a id="install"></a>
@@ -73,7 +72,7 @@ python3 install.py --features all --activate
 ```
 
 - 番号の代わりに `--features agent-browser`、`--features file-path`、`--features agent-browser,file-path` も使えます。
-- 5〜7 の[アドオン](#addons)には Agent Browser が必要です。初回は `--features agent-browser,agent-diff,agent-ports,agent-conflicts` のように一緒に選んでください。
+- 5〜6 の[アドオン](#addons)には Agent Browser が必要です。初回は `--features agent-browser,agent-ports,agent-conflicts` のように一緒に選んでください。
 - `--activate` を省略すると、ファイルのインストール後にレイアウト切り替え用のコマンドが表示されます。自動化する場合は `--features` を明示してください。対話できない環境で選択を省略すると、インストール済みの機能が更新されます。初回は Agent Browser のみが入ります。
 - 現在のレイアウトが対応していない場合は `--layout main` を追加します。Agent Browser には同じ階層の Spaces と Agents ブロック、File Path には対応するターミナルヘッダーまたは Files パネルが必要です。
 - 初回に Agent Browser を含めると `agent-browser`、File Path のみの場合は `herdr-custom` というレイアウトが作られます。機能を追加しても名前は変わりません。元に戻すには Herdr で以前のレイアウトを選びます。
@@ -264,16 +263,7 @@ Oracle への接続と Windows での動作は、自動テストでのみ確認�
 <a id="addons"></a>
 ## Agent Browser アドオン
 
-次の3つは **Agent Browser のアドオン**です。Agent Browser と一緒にインストールするか（例: `--features agent-browser,agent-diff`）、Agent Browser がすでにあればアドオンだけを追加します。アドオンは `mods/<名前>` に Python のヘルパーを入れるだけで、レイアウトや Agent Browser のファイルは変更しません。Agent Browser が30秒以内にフォルダーを見つけて画面を有効にするため、Herdr の再起動は不要です。削除するにはそのフォルダーを消してください。
-
-<a id="agent-diff"></a>
-### 🧾 Agent Diff · 作業ファイルの変更内容を見る
-
-[作業ファイルブラウザー](#file-location)で、ファイルごとに変更行数（**+12 −3**）を表示し、ファイルを選ぶと **변경 내용**（変更内容）タブに git diff を色付きで表示します。**파일 내용**（ファイル内容）タブでは従来どおりファイル自体をプレビューします。
-
-- 比較対象はそのリポジトリの `HEAD` です。コミット前の変更（ステージの有無を問わず）、新規ファイル、削除したファイルを表示します。
-- すでにコミットまたは元に戻したファイルは HEAD と差分がないこと、git リポジトリ外のファイルはその旨を表示します。
-- `git` が PATH に必要です。大きな差分は先頭 256KB のみ表示します。
+次の2つは **Agent Browser のアドオン**です。Agent Browser と一緒にインストールするか（例: `--features agent-browser,agent-ports`）、Agent Browser がすでにあればアドオンだけを追加します。アドオンは `mods/<名前>` に Python のヘルパーを入れるだけで、レイアウトや Agent Browser のファイルは変更しません。Agent Browser が30秒以内にフォルダーを見つけて画面を有効にするため、Herdr の再起動は不要です。削除するにはそのフォルダーを消してください。
 
 <a id="agent-ports"></a>
 ### 🔌 Agent Ports · エージェントが開いたポートをすぐ開く

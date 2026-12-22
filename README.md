@@ -18,9 +18,8 @@ Install any of these community mods and Agent Browser add-ons for [Herdr](https:
 | **2** | [File Path](#file-location) | Find a generated file in Herdr Files, copy its absolute path, or reveal it in Finder or File Explorer. |
 | **3** | [Run Configurations](#run-configs) | Save how each server starts, pin a JDK or Node version and a profile, then run or debug it. |
 | **4** | [DB Browser](#db-browser) | Connect to MySQL, MariaDB, PostgreSQL, Oracle or SQLite, browse and edit tables, and run SQL. |
-| **5** | [Agent Diff](#agent-diff) | Agent Browser add-on: changed-line counts and the diff of each changed file. |
-| **6** | [Agent Ports](#agent-ports) | Agent Browser add-on: the ports an agent's shells listen on, one click to open. |
-| **7** | [Agent Conflicts](#agent-conflicts) | Agent Browser add-on: a warning when agents change the same file. |
+| **5** | [Agent Ports](#agent-ports) | Agent Browser add-on: the ports an agent's shells listen on, one click to open. |
+| **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser add-on: a warning when agents change the same file. |
 | **0** | Install all | Install every feature included in this version. |
 
 <a id="install"></a>
@@ -73,7 +72,7 @@ python3 install.py --features all --activate
 ```
 
 - Feature IDs also work. Use `--features agent-browser`, `--features file-path` or `--features agent-browser,file-path`.
-- [Add-ons](#addons) 5 to 7 need Agent Browser. On a first install pick them together, e.g. `--features agent-browser,agent-diff,agent-ports,agent-conflicts`.
+- [Add-ons](#addons) 5 and 6 need Agent Browser. On a first install pick them together, e.g. `--features agent-browser,agent-ports,agent-conflicts`.
 - Omit `--activate` to install files and print the layout switch command. For automation, specify `--features` explicitly. With no selection and no interactive terminal, the installer updates installed features or installs Agent Browser on a fresh profile.
 - If the current layout is incompatible, add `--layout main`. Agent Browser needs sibling Spaces and Agents blocks. File Path needs a compatible pane header or Files panel.
 - A first install that includes Agent Browser creates the `agent-browser` layout. Starting with File Path alone creates `herdr-custom`. Later additions keep that name. Choose your previous layout in Herdr to switch back.
@@ -264,16 +263,7 @@ Oracle connections and Windows have been checked by automated tests only. Please
 <a id="addons"></a>
 ## Agent Browser add-ons
 
-The next three features are **add-ons to Agent Browser**. Install them together with it (for example `--features agent-browser,agent-diff`), or add just the add-on when Agent Browser is already installed. An add-on installs only a Python helper in `mods/<name>`; it changes neither the layout nor Agent Browser's files. Agent Browser finds the folder within 30 seconds and turns on its views, so Herdr needs no restart. Delete the folder to remove it.
-
-<a id="agent-diff"></a>
-### 🧾 Agent Diff · see what changed in an agent's files
-
-In the [changed-files browser](#file-location), every file shows how many lines changed (**+12 −3**), and the **변경 내용** (Changes) tab shows the file's git diff in color. The **파일 내용** (File) tab still previews the file itself.
-
-- The diff is against the repository's `HEAD`: uncommitted changes, staged or not, new files and deleted files.
-- A file already committed or reverted says it matches HEAD; a file outside a git repository says so too.
-- `git` must be on PATH. A large diff shows its first 256 KB.
+The next two features are **add-ons to Agent Browser**. Install them together with it (for example `--features agent-browser,agent-ports`), or add just the add-on when Agent Browser is already installed. An add-on installs only a Python helper in `mods/<name>`; it changes neither the layout nor Agent Browser's files. Agent Browser finds the folder within 30 seconds and turns on its views, so Herdr needs no restart. Delete the folder to remove it.
 
 <a id="agent-ports"></a>
 ### 🔌 Agent Ports · open the ports an agent's shells listen on

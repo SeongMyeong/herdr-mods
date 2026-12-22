@@ -6,15 +6,10 @@ import { appHome, checking, exec, notify, shared, theme, window } from "herdr";
 import { button, close, hint, line, python, text } from "./controls.js";
 import { book, character, collection } from "./characters.js";
 import { FILE_MARKS, ago, openFolder, openInEditor } from "./profile.js";
-import { addon, addonArgs, probeAddons } from "./addons.js";
 
 const REFRESH_MS = 6000;
 const PREVIEW_BYTES = 64 * 1024;
 const PREVIEW_LINES = 400;
-const DIFF_LINES = 1500;
-// What Agent Diff reports when a file has no lines to show.
-const DIFF_STATES = {clean:"HEAD와 차이가 없습니다. 이미 커밋했거나 되돌린 변경입니다.",
-  norepo:"git 저장소 밖의 파일이라 변경 내용을 볼 수 없습니다.", binary:"텍스트가 아닌 파일입니다."};
 const changedKey = "agent-browser.changed-files.v1";
 // Agent Conflicts, as the sidebar last found them.
 const conflictsKey = "agent-browser.conflicts.v1";
@@ -50,15 +45,6 @@ export function fileAgents(groups) {
   return list;
 }
 
-// "+12 −3" from Agent Diff, or nothing without it.
-function lineCount(stat, t) {
-  const row = h_flex().gap(4).flex_none();
-  if (!stat || !Number.isFinite(stat.added)) return row;
-  if (stat.added) row.child(text("+" + stat.added, 11).text_color(t.ansi2 || t.working));
-  if (stat.removed) row.child(text("−" + stat.removed, 11).text_color(t.ansi1 || t.blocked));
-  return row;
-}
-
 export class FilesView {
   constructor(cx, groups, props) {
     this.groups = groups;
@@ -66,13 +52,10 @@ export class FilesView {
     this.files = new Map();     // address -> {list, at, error}
     this.path = null;           // the selected file
     this.preview = null;        // {path, at, text|binary|error}
-    this.diff = null;           // Agent Diff: {path, at, status, text, truncated|error}
-    this.tab = "diff";          // "diff" or "file" while Agent Diff is installed
     this.busy = new Set();
     if (checking()) return;
-    probeAddons(cx, true);
     this.refresh(cx);
-    cx.timer.every(REFRESH_MS, cx => { probeAddons(cx); this.refresh(cx); });
+    cx.timer.every(REFRESH_MS, cx => this.refresh(cx));
   }
 
   agents() { return fileAgents(this.groups()); }
@@ -96,7 +79,6 @@ export class FilesView {
         if (result.code !== 0) throw new Error(result.stderr || "작업 파일을 읽지 못했습니다.");
         const data = JSON.parse(result.stdout);
         entry = {list:Array.isArray(data.files) ? data.files : [], error:data.errors?.commands || "", at:Date.now()};
-        entry.stats = await this.stats(agent, entry.list);
       } catch (error) {
         entry = {list:known?.list ?? [], error:String(error.message || error).trim().slice(0,300), at:Date.now()};
       } finally {
@@ -108,39 +90,10 @@ export class FilesView {
     });
   }
 
-  // Agent Diff: the lines added and removed per file, one git call per repository.
-  async stats(agent, list) {
-    if (!addon("agent-diff") || !agent.local || !list.length) return null;
-    try {
-      const r = await exec(python(), addonArgs("agent-diff", ["stats", JSON.stringify(list.map(f => f.path))]), {timeout:15000});
-      return r.code === 0 ? JSON.parse(r.stdout) : null;
-    } catch { return null; }
-  }
-
-  loadDiff(cx, file) {
-    const wanted = {path:file.path, at:file.at, loading:true};
-    this.diff = wanted;
-    cx.spawn(async cx => {
-      let next;
-      try {
-        const r = await exec(python(), addonArgs("agent-diff", ["diff", file.path]), {timeout:15000});
-        if (r.code !== 0) throw new Error(r.stderr || "변경 내용을 읽지 못했습니다.");
-        next = {...wanted, ...JSON.parse(r.stdout)};
-      } catch (error) {
-        next = {...wanted, error:String(error.message || error).trim().slice(0,200)};
-      }
-      next.loading = false;
-      if (this.diff === wanted) { this.diff = next; cx.notify(); }
-    });
-  }
-
   // Keeps the selection while it is listed, else takes the newest file.
   select(cx, agent, list, path = this.path) {
     const file = list.find(f => f.path === path) || list[0] || null;
     this.path = file?.path ?? null;
-    if (file && agent.local && addon("agent-diff") && (this.diff?.path !== file.path || this.diff.at !== file.at)) {
-      this.loadDiff(cx, file);
-    }
     if (file && agent.local && file.exists && (this.preview?.path !== file.path || this.preview.at !== file.at)) {
       this.load(cx, file);
     } else if (!file || !file.exists || !agent.local) {
@@ -223,9 +176,7 @@ export class FilesView {
             .children(this.others(agent, file.path).length ? [text("⚠",11.5).flex_none().text_color(t.blocked)
               .tooltip("다른 에이전트도 고친 파일\n" + this.others(agent, file.path).join("\n"))] : []))
           .child(hint(tail(file.folder)).truncate()))
-        .child(v_flex().flex_none().items_end()
-          .child(lineCount(entry.stats?.[file.path], t))
-          .child(hint(ago(Date.parse(file.at))))));
+        .child(hint(ago(Date.parse(file.at))).flex_none()));
     });
     return list;
   }
@@ -279,14 +230,6 @@ export class FilesView {
       .child(text("다른 에이전트도 고친 파일입니다: " + others.join(", "),12).text_color(t.blocked)));
     const box = v_flex().id("files-preview").flex_1().min_h(0).rounded(6).p(8).bg(t.input)
       .overflow_y_scrollbar().overflow_x_scrollbar();
-    if (addon("agent-diff") && agent.local) {
-      const stat = entry.stats?.[file.path];
-      const tab = (id, label, name) => button(id, label, (_e,cx) => { this.tab = name; cx.notify(); })
-        .bg(this.tab === name ? t.selected : t.popover);
-      pane.child(line().gap(2).child(tab("files-tab-diff", "변경 내용", "diff")).child(tab("files-tab-file", "파일 내용", "file"))
-        .child(div().flex_1()).child(lineCount(stat, t)));
-      if (this.tab === "diff") return pane.child(this.diffBox(box, file, t));
-    }
     const preview = this.preview?.path === file.path ? this.preview : null;
     if (!agent.local) return pane.child(box.child(hint("원격 또는 종료된 터미널의 파일은 미리 볼 수 없습니다.")));
     if (!file.exists) return pane.child(box.child(hint("삭제되었거나 옮겨진 파일입니다.")));
@@ -303,22 +246,6 @@ export class FilesView {
       box.child(hint("… 앞부분만 표시합니다. 전체는 편집기에서 여세요.").pt(6));
     }
     return pane.child(box);
-  }
-
-  diffBox(box, file, t) {
-    const diff = this.diff?.path === file.path ? this.diff : null;
-    if (!diff || diff.loading) return box.child(hint("변경 내용 불러오는 중…"));
-    if (diff.error) return box.child(hint(diff.error).text_color(t.blocked));
-    if (!diff.text) return box.child(hint(DIFF_STATES[diff.status] || "표시할 변경 내용이 없습니다."));
-    const lines = diff.text.split("\n").filter(l => !/^(diff --git|index |--- |\+\+\+ |new file mode|deleted file mode)/.test(l));
-    lines.slice(0, DIFF_LINES).forEach(value => {
-      const added = value.startsWith("+"), removed = value.startsWith("-"), hunk = value.startsWith("@@");
-      const color = added ? t.ansi2 || t.working : removed ? t.ansi1 || t.blocked : hunk ? t.accent : t.foreground;
-      box.child(text(value.replace(/\t/g, "  ") || " ", 11.5).flex_none().font_family("Geist Mono").text_color(color)
-        .when(hunk, el => el.pt(6)));
-    });
-    if (diff.truncated || lines.length > DIFF_LINES) box.child(hint("… 변경이 많아 앞부분만 표시합니다.").pt(6));
-    return box;
   }
 
   render() {

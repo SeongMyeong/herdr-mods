@@ -411,8 +411,6 @@ FEATURES = {
                            add_panel("run-configs", ("mod.json", "main.js", "model.js", "runs.py"))),
     "db-browser": Feature("DB Browser", "MySQL · PostgreSQL · Oracle · SQLite 접속과 쿼리", ("db-browser",),
                           add_panel("db-browser", ("mod.json", "main.js", "engine.js", "sql.js", "db.py"))),
-    "agent-diff": Feature("Agent Diff", "작업 파일의 변경 내용(diff) · 바뀐 줄 수", ("agent-diff",),
-                          add_addon("agent-diff", ("diff.py",)), NAME),
     "agent-ports": Feature("Agent Ports", "에이전트 셸이 연 포트 · localhost 바로 열기", ("agent-ports",),
                            add_addon("agent-ports", ("ports.py",)), NAME),
     "agent-conflicts": Feature("Agent Conflicts", "여러 에이전트가 같은 파일을 고치면 경고", ("agent-conflicts",),
