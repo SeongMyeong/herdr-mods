@@ -58,7 +58,8 @@ class InstallTests(unittest.TestCase):
             (self.source / file).write_text("{}" if file == "mod.json" else "v1\n")
         for mod, names in {"run-configs": ("mod.json", "main.js", "model.js", "runs.py"),
                            "db-browser": ("mod.json", "main.js", "engine.js", "sql.js", "db.py"),
-                           "agent-ports": ("ports.py",), "agent-conflicts": ("conflicts.py",)}.items():
+                           "agent-ports": ("ports.py",), "agent-conflicts": ("conflicts.py",),
+                           "top-nav": ("top-nav.js", "run.svg")}.items():
             (self.package / "mods" / mod).mkdir()
             for file in names:
                 (self.package / "mods" / mod / file).write_text("{}" if file == "mod.json" else mod + " v1\n")
@@ -86,7 +87,10 @@ class InstallTests(unittest.TestCase):
         layout = sample_layout()
         layout["children"][1]["content"]["pane"] = {"header":{"content":{"mod":pane}}}
         layout["children"].append({"type":"block", "id":"files", "content":{"mod":"files","props":{"bare":True}}})
+        # A tab bar for Top Navigator, tucked where no other test looks.
+        layout["children"][0]["children"].append({"type":"block", "id":"tabs", "content":{"mod":"tabs"}})
         save(self.base, layout)
+        self.tabs_mod()
         helper = self.package / "mods/file-path/file-location.js"
         helper.parent.mkdir(parents=True)
         helper.write_text("export function editorHeader() {}")
@@ -102,6 +106,40 @@ class InstallTests(unittest.TestCase):
             folder.mkdir(parents=True)
             (folder/"main.js").write_text(source)
         return layout
+
+    TAB_NEW = '.child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))'
+
+    def tabs_mod(self):
+        folder = self.app / "mods/tabs"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "main.js").write_text('import { helper } from "./helper.js";\nrow' + self.TAB_NEW + "\n")
+        (folder / "helper.js").write_text("export const helper = 1;\n")
+        (folder / "mod.json").write_text('{"place":"none","title":"Tabs"}')
+        (folder / "jsconfig.json").write_text("{}")
+
+    def test_top_nav_points_the_bar_at_a_private_copy_with_its_buttons(self):
+        layout = sample_layout()
+        layout["children"].insert(0, {"type": "block", "id": "tabs", "content": {"mod": "tabs"}})
+        save(self.base, layout)
+        self.tabs_mod()
+        original = (self.app / "mods/tabs/main.js").read_text()
+        self.cli("--features", "top-nav")
+        custom = load(self.app / "layouts/herdr-custom.json")
+        self.assertEqual(custom["children"][0]["content"], {"mod": "top-nav-tabs"})
+        copy = self.app / "mods/top-nav-tabs"
+        self.assertEqual(sorted(p.name for p in copy.iterdir()),
+                         ["helper.js", "main.js", "mod.json", "run.svg", "top-nav.js"],
+                         "the bar's own modules come along; Herdr's generated files don't")
+        text = (copy / "main.js").read_text()
+        self.assertTrue(text.startswith('import { topNav } from "./top-nav.js";'))
+        self.assertIn(self.TAB_NEW + '.child(topNav("top-nav-tabs"))', text)
+        self.assertEqual((self.app / "mods/tabs/main.js").read_text(), original, "the original stays")
+        self.assertFalse(self.codex.exists())
+        # A Herdr update that moves the spot keeps the original bar.
+        (self.app / "mods/tabs/main.js").write_text("row.child(other)")
+        save(self.base, layout)
+        result = self.cli("--features", "top-nav", success=False)
+        self.assertIn("Keeping Herdr's original tabs bar", result.stderr)
 
     def test_file_location_extends_only_the_cloned_layout_and_compatible_views(self):
         layout = self.file_layout()
@@ -349,7 +387,7 @@ class InstallTests(unittest.TestCase):
             layout["children"].append({"type":"block","id":"clock","content":{"mod":"clock"}})
 
         installer.FEATURES["clock"] = installer.Feature("Clock", "시계", ("clock",), add_clock)
-        selected = installer.selections("7")
+        selected = installer.selections("8")
         self.assertEqual(selected, ["clock"])
         target, mods, enabled = installer.install(self.app,None,None,selected)
         self.assertEqual(mods, ["clock"])
@@ -358,7 +396,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(combined[0], target)
         self.assertIn("clock",combined[1])
         self.assertEqual(combined[2], ["agent-browser","file-path","run-configs","db-browser",
-                                       "agent-ports","agent-conflicts","clock"])
+                                       "agent-ports","agent-conflicts","top-nav","clock"])
 
     def test_uses_the_same_xdg_profile_as_herdr(self):
         config_root = self.package.parent / "xdg"

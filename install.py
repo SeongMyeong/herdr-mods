@@ -280,6 +280,64 @@ def add_file_locations(app, layout, files, owned, update):
         print("File Path 부분 적용 · 지원되는 패널 " + ", ".join(linked), file=sys.stderr)
 
 
+TOP_NAV = "top-nav"
+# Each tab bar Top Navigator extends, and the spot in it where its buttons go (beside Files and
+# Changes). A bar whose text no longer has that spot keeps Herdr's original.
+TOP_BARS = {
+    "tabs": '.child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))',
+    "agent-usage-tabs": '.child(button("tab-new", "+", () => openOverlay({ mod: "new-menu", kind: "popup", width: 250, height: 512 })))',
+    "sheet-tabs": '.child(div().flex_1())',
+}
+
+
+def add_top_nav(app, layout, files, owned, update):
+    """Point the layout's tab bar at a private copy with Top Navigator's buttons. Never edit the original."""
+    package = PACKAGE.parent / TOP_NAV
+    if update and not (package / "top-nav.js").is_file():
+        raise InstallError(f"Missing {package / 'top-nav.js'}. Use the complete distribution.")
+    targets = {name: [] for name in TOP_BARS}
+    for node, _ in layout_nodes(layout, "source layout"):
+        content = node.get("content")
+        if isinstance(content, dict) and content.get("mod") in TOP_BARS and not content.get("props"):
+            targets[content["mod"]].append(content)
+    linked = []
+    for name, anchor in TOP_BARS.items():
+        if not targets[name]:
+            continue
+        dest = Path("mods") / f"{TOP_NAV}-{name}"
+        if not update:
+            if (dest / "main.js").as_posix() in owned:
+                for view in targets[name]:
+                    view["mod"] = dest.name
+                linked.append(name)
+            continue
+        source = app / "mods" / name
+        main = source / "main.js"
+        if not main.is_file() or main.is_symlink():
+            continue
+        text = main.read_text(encoding="utf-8")
+        if text.count(anchor) != 1 or "./top-nav.js" in text:
+            print(f"Keeping Herdr's original {name} bar: incompatible version.", file=sys.stderr)
+            continue
+        claim_folder(app, dest.name, owned)
+        # The copy keeps the original's other modules beside it: imports stay inside one mod.
+        for sibling in sorted(source.iterdir()):
+            if (sibling.name in HERDR_GENERATED_FILES or sibling.name == "main.js" or sibling.name.startswith(".")
+                    or not sibling.is_file()):
+                continue
+            files[(dest / sibling.name).as_posix()] = sibling.read_bytes()
+        text = text.replace(anchor, anchor + f'.child(topNav("{dest.name}"))')
+        files[(dest / "main.js").as_posix()] = ('import { topNav } from "./top-nav.js";\n' + text).encode()
+        for asset in sorted(package.iterdir()):
+            if asset.is_file() and asset.suffix in (".js", ".svg"):
+                files[(dest / asset.name).as_posix()] = asset.read_bytes()
+        for view in targets[name]:
+            view["mod"] = dest.name
+        linked.append(name)
+    if not linked:
+        raise InstallError("Top Navigator needs a tabs, sheet-tabs or agent-usage-tabs bar. Try --layout main.")
+
+
 def windows_python():
     """The interpreter name that Herdr and Codex can start without a console session."""
     found = shutil.which("python")
@@ -415,6 +473,8 @@ FEATURES = {
                            add_addon("agent-ports", ("ports.py",)), NAME),
     "agent-conflicts": Feature("Agent Conflicts", "여러 에이전트가 같은 파일을 고치면 경고", ("agent-conflicts",),
                                add_addon("agent-conflicts", ("conflicts.py",)), NAME),
+    "top-nav": Feature("Top Navigator", "상단 바 · Run/DB 패널 버튼", tuple(f"{TOP_NAV}-{bar}" for bar in TOP_BARS),
+                       add_top_nav),
 }
 
 
