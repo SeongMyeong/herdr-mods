@@ -44,6 +44,28 @@ class AgentPortsTests(unittest.TestCase):
             self.assertEqual(agent_ports.ports([]), {})
         scan.assert_not_called()
 
+    def test_every_live_terminal_lists_its_servers_without_the_agents_own_ports(self):
+        table = processes.parse_table('\n'.join(
+            f'{pid} {parent} {pid} 501 Wed Dec  9 13:06:59 2026 S {command}' for pid, parent, command in [
+                (60, 1, '-zsh'), (61, 60, 'claude'), (62, 61, 'node vite'), (70, 1, '-zsh'), (71, 70, 'python3 -m http.server')]))
+        sockets = {61: {('localhost', 49414)}, 62: {('localhost', 5173)}, 71: {('localhost', 8765)}}
+        records = {('ls',): {'terminals': [{'address': 't1', 'state': 'live'}, {'address': 't2', 'state': 'live'},
+                                            {'address': 't3', 'state': 'finished'}]},
+                   ('get', 't1'): {'terminal': {'address': 't1', 'pid': 60, 'title': 'web', 'cwd': '/w'}},
+                   ('get', 't2'): {'address': 't2', 'pid': 70, 'name': 'docs', 'cwd': '/d'}}
+        asked = []
+
+        def read(*args):
+            asked.append(args)
+            return records[args]
+        with patch.object(agent_ports, 'listening', return_value=sockets), \
+                patch.object(processes, 'process_table', return_value=table):
+            rows = agent_ports.terminals(read)
+        self.assertEqual(rows, [{'address': 't1', 'title': 'web', 'cwd': '/w', 'port': 5173, 'host': 'localhost'},
+                                {'address': 't2', 'title': 'docs', 'cwd': '/d', 'port': 8765, 'host': 'localhost'}])
+        self.assertNotIn(('get', 't3'), asked, "a finished terminal runs nothing")
+
+
 
 if __name__ == '__main__':
     unittest.main()

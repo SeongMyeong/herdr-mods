@@ -3,6 +3,8 @@
 
 Agent Browser runs it once it finds this folder:
   ports.py ports '[pid, ...]'   {pid: [{"port": 5173, "host": "localhost"}, ...]} for each shell and its children
+Top Navigator runs:
+  ports.py terminals            [{"address", "title", "cwd", "port", "host"}, ...] for every live Herdr terminal
 """
 
 import json
@@ -105,17 +107,24 @@ def family(roots, table):
     return result
 
 
-def ports(pids):
+# Agent CLIs keep localhost ports for themselves (IDE and tool bridges): not servers anyone asked for.
+AGENTS = ('claude', 'codex')
+
+
+def ports(pids, skip_agents=False):
     roots = [pid for pid in pids[:200] if isinstance(pid, int) and pid > 1]
     if not roots:
         return {}
     sockets = listening()
     if not sockets:
         return {}
+    table = processes.process_table()
     result = {}
-    for root, members in family(roots, processes.process_table()).items():
+    for root, members in family(roots, table).items():
         found = set()
         for pid in members:
+            if skip_agents and pid in table and table[pid].executable.lower().startswith(AGENTS):
+                continue
             found |= sockets.get(pid, set())
         # One port bound on IPv4 and IPv6 is still one address in the browser.
         unique = {}
@@ -127,9 +136,43 @@ def ports(pids):
     return result
 
 
+def hc_json(*args):
+    import bridge
+    return json.loads(subprocess.run([bridge.hc_binary(), *args, '--json'], check=True, timeout=5, text=True,
+                                     encoding='utf-8', capture_output=True, stdin=subprocess.DEVNULL,
+                                     **QUIET).stdout)
+
+
+def terminals(read=hc_json, limit=40):
+    """The ports every live Herdr terminal (and what runs in it) listens on, by port."""
+    listed = read('ls').get('terminals') or []
+    found = {}
+    for item in listed[:limit]:
+        address = item.get('address')
+        if item.get('state') != 'live' or not isinstance(address, str):
+            continue
+        try:
+            terminal = read('get', address)
+        except (OSError, ValueError, subprocess.SubprocessError):
+            continue
+        terminal = terminal.get('terminal', terminal)
+        if isinstance(terminal.get('pid'), int):
+            found[terminal['pid']] = terminal
+    rows = []
+    for pid, items in ports(list(found), skip_agents=True).items():
+        terminal = found[int(pid)]
+        for item in items:
+            rows.append({'address': terminal.get('address'), 'title': terminal.get('name') or terminal.get('title') or '',
+                         'cwd': terminal.get('cwd') or '', **item})
+    return sorted(rows, key=lambda row: row['port'])
+
+
 def main(args):
+    if args == ['terminals']:
+        print(json.dumps(terminals(), separators=(',', ':'), ensure_ascii=False))
+        return
     if args[:1] != ['ports'] or len(args) != 2:
-        raise ValueError('Usage: ports.py ports JSON')
+        raise ValueError('Usage: ports.py ports JSON | ports.py terminals')
     pids = json.loads(args[1])
     if not isinstance(pids, list):
         raise ValueError('PID 목록이 올바르지 않습니다.')

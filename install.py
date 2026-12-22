@@ -316,7 +316,9 @@ def add_top_nav(app, layout, files, owned, update):
         if not main.is_file() or main.is_symlink():
             continue
         text = main.read_text(encoding="utf-8")
-        if text.count(anchor) != 1 or "./top-nav.js" in text:
+        # The bar hands its draw context on, so Top Navigator can read in the background and redraw.
+        renders = text.count("\n  render() {"), text.count("\n  render(cx) {")
+        if text.count(anchor) != 1 or "./top-nav.js" in text or sorted(renders) != [0, 1]:
             print(f"Keeping Herdr's original {name} bar: incompatible version.", file=sys.stderr)
             continue
         claim_folder(app, dest.name, owned)
@@ -326,7 +328,8 @@ def add_top_nav(app, layout, files, owned, update):
                     or not sibling.is_file()):
                 continue
             files[(dest / sibling.name).as_posix()] = sibling.read_bytes()
-        text = text.replace(anchor, anchor + f'.child(topNav("{dest.name}"))')
+        text = text.replace("\n  render() {", "\n  render(cx) {")
+        text = text.replace(anchor, anchor + f'.child(topNav("{dest.name}", cx))')
         files[(dest / "main.js").as_posix()] = ('import { topNav } from "./top-nav.js";\n' + text).encode()
         for asset in sorted(package.iterdir()):
             if asset.is_file() and asset.suffix in (".js", ".svg"):

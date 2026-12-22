@@ -1,8 +1,8 @@
 // Top Navigator: buttons the installer adds to a private copy of the layout's tab bar, beside
 // Files and Changes. The copy calls topNav(<its own mod name>) once per render.
 import { div, svg } from "gpui-kit";
-import { h_flex } from "gpui-base";
-import { agents, layout, run, theme } from "herdr";
+import { HoverCard, h_flex, v_flex } from "gpui-base";
+import { agents, appHome, checking, exec, layout, readTextFile, run, theme, window } from "herdr";
 
 // Panels other Herdr Mods dock in the side panel's stack; a button shows for each one present.
 const PANELS = [["run-configs", "Run", "run.svg", "Run Configurations"], ["db-browser", "DB", "db.svg", "DB Browser"]];
@@ -24,7 +24,8 @@ export function navButton(id, label, icon, tip, on, action) {
   const t = theme();
   const el = h_flex().id(id).h(26).px(8).gap(5).flex_none().items_center().rounded(6).text_size(12)
     .bg(on ? t.selected : t.chrome).text_color(on ? t.foreground : t.muted)
-    .hover(s => s.bg(t.hover)).tooltip(tip).on_mouse_down("left", stop).on_click(action);
+    .hover(s => s.bg(t.hover)).on_mouse_down("left", stop).on_click(action);
+  if (tip) el.tooltip(tip);
   // An icon is a path to an svg, or an element of its own.
   if (icon) el.child(typeof icon === "string" ? svg(icon).size(14) : icon);
   return el.child(label);
@@ -69,7 +70,72 @@ export function attention() {
   }).filter(Boolean);
 }
 
-export function topNav(mod) {
+// Servers the terminals run, from Agent Ports' helper when it is installed (install.py --features
+// agent-ports). Read every PORTS_MS while the bar draws; nothing shows without the helper.
+const PORTS_MS = 10000;
+export const servers = {list:[], at:0, busy:false};
+const drive = /^[A-Za-z]:[\\/]/;
+const python = () => drive.test(appHome()) ? "python" : "python3";
+
+export function pollServers(cx) {
+  if (!cx?.spawn || servers.busy || checking() || Date.now() - servers.at < PORTS_MS) return;
+  servers.busy = true;
+  cx.spawn(async cx => {
+    let list = [];
+    try {
+      const script = appHome() + "/mods/agent-ports/ports.py";
+      if (await readTextFile(script) != null) {
+        const r = await exec(python(), [script, "terminals"], {timeout:20000});
+        if (r.code === 0) list = JSON.parse(r.stdout);
+      }
+    } catch { /* No helper, or it failed: no servers. */ }
+    const changed = JSON.stringify(list) !== JSON.stringify(servers.list);
+    Object.assign(servers, {list:Array.isArray(list) ? list : [], at:Date.now(), busy:false});
+    if (changed) cx.notify();
+    // Come back even if nothing else redraws the bar.
+    cx.timer?.after?.(PORTS_MS + 50, cx => cx.notify());
+  });
+}
+
+async function openUrl(url) {
+  const platform = window()?.platform;
+  try {
+    if (platform === "macos") await exec("open", [url]);
+    else if (platform === "windows") await exec("explorer.exe", [url]);
+    else await exec("xdg-open", [url]);
+  } catch { /* No browser to hand it to. */ }
+}
+
+const tail = path => (path || "").split(/[\\/]/).filter(Boolean).slice(-2).join("/");
+
+export function serverButton(mod) {
+  const list = servers.list;
+  if (!list.length) return null;
+  const t = theme();
+  const rows = list.map(item => {
+    const url = "http://" + (item.host || "localhost") + ":" + item.port;
+    return h_flex().id(`nav-server-${item.address}-${item.port}`).w_full().h(28).px(8).gap(8).items_center().rounded(5)
+      .hover(s => s.bg(t.hover)).tooltip(url + " 브라우저로 열기").on_mouse_down("left", stop)
+      .on_click((_e, cx) => cx.spawn(async () => openUrl(url)))
+      .child(div().w(52).flex_none().text_size(12).font_semibold().text_color(t.accent).child(":" + item.port))
+      .child(div().flex_1().min_w(0).truncate().text_size(12).text_color(t.foreground).child(item.title || tail(item.cwd) || item.address))
+      .child(h_flex().id(`nav-server-go-${item.address}-${item.port}`).h(22).px(6).flex_none().items_center().rounded(4)
+        .text_size(11).text_color(t.muted).hover(s => s.bg(t.selected).text_color(t.foreground)).tooltip("이 서버를 실행한 터미널로 이동")
+        .on_mouse_down("left", stop)
+        .on_click((_e, cx) => { cx.stop_propagation(); run("pane.focus", {terminal:item.address}); }).child("터미널"));
+  });
+  const card = v_flex().id("nav-servers-card").w(300).p(6).gap(2).rounded(8).bg(t.popover ?? t.chrome).border_1().border_color(t.border)
+    .child(div().px(8).pb(4).text_size(11).text_color(t.muted).child("터미널에서 실행 중인 서버 · 눌러서 열기"))
+    .children(rows);
+  const trigger = navButton("nav-servers", "서버 " + list.length, `mods/${mod}/server.svg`, null, false, () => {
+    if (list.length === 1) openUrl("http://" + (list[0].host || "localhost") + ":" + list[0].port);
+  });
+  return HoverCard.new("nav-servers-hover").anchor("top_right").open_delay(150).close_delay(200).trigger(trigger).content(card);
+}
+
+export function topNav(mod, cx) {
+  pollServers(cx);
+  const server = serverButton(mod);
   return h_flex().id("top-nav").h_full().flex_none().items_center().gap(3)
-    .children(attention()).children(panelButtons(mod));
+    .children(attention()).when(Boolean(server), el => el.child(server)).children(panelButtons(mod));
 }

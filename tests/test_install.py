@@ -112,7 +112,8 @@ class InstallTests(unittest.TestCase):
     def tabs_mod(self):
         folder = self.app / "mods/tabs"
         folder.mkdir(parents=True, exist_ok=True)
-        (folder / "main.js").write_text('import { helper } from "./helper.js";\nrow' + self.TAB_NEW + "\n")
+        (folder / "main.js").write_text('import { helper } from "./helper.js";\nclass Tabs {\n  render() {\n    row'
+                                        + self.TAB_NEW + "\n  }\n}\n")
         (folder / "helper.js").write_text("export const helper = 1;\n")
         (folder / "mod.json").write_text('{"place":"none","title":"Tabs"}')
         (folder / "jsconfig.json").write_text("{}")
@@ -132,7 +133,8 @@ class InstallTests(unittest.TestCase):
                          "the bar's own modules come along; Herdr's generated files don't")
         text = (copy / "main.js").read_text()
         self.assertTrue(text.startswith('import { topNav } from "./top-nav.js";'))
-        self.assertIn(self.TAB_NEW + '.child(topNav("top-nav-tabs"))', text)
+        self.assertIn(self.TAB_NEW + '.child(topNav("top-nav-tabs", cx))', text)
+        self.assertIn("\n  render(cx) {", text, "the bar hands its draw context on")
         self.assertEqual((self.app / "mods/tabs/main.js").read_text(), original, "the original stays")
         self.assertFalse(self.codex.exists())
         # A Herdr update that moves the spot keeps the original bar.
