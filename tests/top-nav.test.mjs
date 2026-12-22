@@ -45,3 +45,21 @@ test("a button opens each Herdr Mods panel the side panel holds, and closes the 
   part("nav-panel-db-browser").click({}, cx);
   assert.deepEqual(state.calls.at(-1), ["layout.show", {id:"panel"}], "a hidden panel opens again");
 });
+
+test("agents waiting on you show by kind, longest first, and each click goes to the next one", () => {
+  state.calls = []; state.layout = {id:"root", type:"row", children:[]};
+  const now = Date.now();
+  const agent = (pane, status, minutes, space = "s1") => ({pane, status, space, space_name:"Web", title:"claude", tab_name:"t",
+    pane_name:null, since:now - minutes * 60000});
+  state.agents = [agent("p1", "working", 1)];
+  assert.deepEqual(ids(), ["top-nav"], "nothing waits: nothing shows");
+  state.agents = [agent("p1", "blocked", 2), agent("p2", "done", 1), agent("p3", "blocked", 90, "s2"), agent("p4", "idle", 5)];
+  assert.deepEqual(ids(), ["top-nav", "nav-blocked", "nav-done"]);
+  assert.deepEqual(texts(topNav("top-nav-tabs")), ["응답 2", "완료 1"]);
+  const blocked = part("nav-blocked");
+  assert.match(blocked.tip, /Web · claude · 1시간째\nWeb · claude · 2분째\n/, "longest wait first");
+  blocked.click({}, cx);
+  blocked.click({}, cx);
+  blocked.click({}, cx);
+  assert.deepEqual(state.calls, [["pane.focus", {pane:"p3"}], ["pane.focus", {pane:"p1"}], ["pane.focus", {pane:"p3"}]]);
+});
