@@ -1,6 +1,6 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex } from "gpui-base";
-import { spaces, agents, terminals, panes, run, checking, window, exec, appHome, props, theme, shared, setShared } from "herdr";
+import { spaces, agents, terminals, panes, run, checking, window, exec, appHome, props, theme, shared, setShared, notify } from "herdr";
 import { groupSpaces, childRows } from "./model.js";
 import { profiles, usageKey, text, hint, button, line, column, open, close, focusRow, python } from "./controls.js";
 import { HistoryView } from "./history.js";
@@ -36,6 +36,10 @@ function pruneFiles(addresses) {
 }
 const otherSection = "section:other-spaces";
 const SHELLS_MS = 5000;
+// Agent Conflicts: the files more than one agent changed, shared with the changed-files window.
+const CONFLICTS_MS = 15000;
+const conflictsKey = "agent-browser.conflicts.v1";
+const baseName = path => String(path).split(/[\\/]/).pop();
 const localAgent = (row, remote) => row.isAgent && !remote && /^t[0-9a-z]+$/.test(row.address) &&
   row.term.state === "live" && Boolean(row.processProgram);
 const treeIndent = 14;
@@ -80,6 +84,8 @@ export default class AgentBrowser extends View {
     this.loading = new Set();
     this.shells = new Map();    // agent terminal -> the shells it runs now
     this.ports = new Map();     // Agent Ports: shell pid -> [{port, host}]
+    this.conflictsAt = 0;
+    this.warned = null;         // conflicts already announced: none on the first scan
     this.shellsAt = 0;
     if (this.p.mode === "history") {
       this.history = new HistoryView(cx,groups);
@@ -196,6 +202,63 @@ export default class AgentBrowser extends View {
     });
   }
 
+  // Agent Conflicts: every 15s, which recent files more than one local agent changed.
+  watchConflicts(seen, cx) {
+    if (this.conflictsBusy || Date.now() - this.conflictsAt < CONFLICTS_MS - 500) return;
+    const targets = seen.filter(({row,remote}) => !remote && row.session && ["claude","codex"].includes(row.profile?.adapter) &&
+      !row.address.includes("/")).map(({row}) => [row.address, row.profile.adapter, row.session,
+        row.profile.adapter === "codex" ? row.profile.argv[0] : row.profile.executable || ""]);
+    if (!addon("agent-conflicts") || targets.length < 2) {
+      if (shared(conflictsKey)?.length) setShared(conflictsKey, []);
+      return;
+    }
+    this.conflictsBusy = true;
+    cx.spawn(async cx => {
+      try {
+        const r = await exec(python(), addonArgs("agent-conflicts", ["check", JSON.stringify(targets)]), {timeout:20000});
+        if (r.code !== 0) return;
+        const found = JSON.parse(r.stdout).conflicts ?? [];
+        if (JSON.stringify(found) !== JSON.stringify(shared(conflictsKey) ?? [])) setShared(conflictsKey, found);
+        this.announce(found, seen);
+        cx.notify();
+      } catch { /* The badges keep the last result until the next scan. */ }
+      finally { this.conflictsBusy = false; this.conflictsAt = Date.now(); }
+    });
+  }
+
+  // A notification for each new collision; the ones already there when Herdr opened only get badges.
+  announce(found, seen) {
+    const idOf = c => c.path + "\0" + c.agents.map(a => a.address).sort().join(",");
+    const first = this.warned === null;
+    this.warned ??= new Set();
+    for (const conflict of found) {
+      const key = idOf(conflict);
+      if (this.warned.has(key)) continue;
+      this.warned.add(key);
+      if (first) continue;
+      const names = conflict.agents.map(a => this.agentName(a.address, seen)).join(", ");
+      notify({title:"여러 에이전트가 같은 파일을 고쳤습니다", body:baseName(conflict.path) + " · " + names, level:"warning"});
+    }
+  }
+
+  agentName(address, seen = []) {
+    const item = seen.find(({row}) => row.address === address);
+    if (!item) return address;
+    const data = book();
+    return character(item.row, data, collection(data)).name + (item.space?.name ? " (" + item.space.name + ")" : "");
+  }
+
+  // The conflicts one agent is part of, with the others named, for its badge.
+  conflictsOf(address) {
+    const list = (shared(conflictsKey) ?? []).filter(c => c.agents.some(a => a.address === address));
+    if (!list.length) return null;
+    const seen = [];
+    for (const group of groups()) walk(group.roots, row => { seen.push({row, space:group.space}); });
+    const tip = list.slice(0, 8).map(c => baseName(c.path) + " · " + c.agents.filter(a => a.address !== address)
+      .map(a => this.agentName(a.address, seen)).join(", ")).join("\n");
+    return {count:list.length, tip:"다른 에이전트도 고친 파일\n" + tip};
+  }
+
   async listening(pids) {
     if (!addon("agent-ports") || !pids.length) return new Map();
     try {
@@ -220,12 +283,13 @@ export default class AgentBrowser extends View {
     const all = groups();
     if (!this.p.mode) {
       const seen = [];
-      for (const group of all) walk(group.roots,row => { if (row.isAgent) seen.push({row,remote:group.space.machine}); });
+      for (const group of all) walk(group.roots,row => { if (row.isAgent) seen.push({row,remote:group.space.machine,space:group.space}); });
       observe(seen);
       pruneFiles(new Set(seen.filter(({row}) => row.session).map(({row}) => row.address)));
       this.syncSessions(seen.filter(item => !item.remote),cx);
       probeAddons(cx);
       this.watchShells(seen,cx);
+      this.watchConflicts(seen,cx);
     }
     const wanted = this.requests(all);
     const current = new Set(wanted.map(x => keyOf(x.row,x.detail)));
@@ -288,6 +352,8 @@ export default class AgentBrowser extends View {
     if (weapon) body.child(weaponTag("weapon-" + key, weapon, 10.5));
     body.child(badge(status));
     if (working) body.child(text(working + "개 작업 중",10).text_color(t.muted).tooltip("작업 중인 내부 서브에이전트 수"));
+    const clash = row.isAgent && !remote ? this.conflictsOf(row.address) : null;
+    if (clash) body.child(text("⚠ " + clash.count,10.5).flex_none().text_color(t.blocked).tooltip(clash.tip));
     const profile = () => {
       const data = book();
       openProfile({row, space, status, model}, character(row, data, collection(data)));
@@ -406,6 +472,7 @@ export default class AgentBrowser extends View {
         if (status === "working") group.running++;
         items.push({space:group.space,row,status,working,preview,model,
           shells:group.space.machine ? [] : this.shells.get(row.address) ?? [],
+          clash:group.space.machine ? null : this.conflictsOf(row.address),
           ports:group.space.machine ? [] : (this.shells.get(row.address) ?? []).flatMap(s => this.ports.get(s.pid) ?? [])});
       });
     }

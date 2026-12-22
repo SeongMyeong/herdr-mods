@@ -92,6 +92,7 @@ function card(item, hero, jump) {
   if (shells.length) label.child(text("셸 " + shells.length,10.5).flex_none().text_color(t.working)
     .tooltip("실행 중인 셸\n" + shells.map(s => s.label || s.shown).join("\n")));
   if (item.ports?.length) label.children(portChips("port-card-" + row.address, item.ports));
+  if (item.clash) label.child(text("⚠ 충돌 " + item.clash.count,10.5).flex_none().text_color(t.blocked).tooltip(item.clash.tip));
   const wait = waitLabel(item);
   label.child(wait ? text(wait,11).flex_none().text_color(t.blocked) : badge(status));
   info.child(label);
