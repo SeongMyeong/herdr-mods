@@ -419,6 +419,33 @@ test("the Spaces tree lists the shells each local agent runs and opens its profi
   assert.ok(!texts(screen.render()).join(" | ").includes("npm run dev"));
 });
 
+test("with Agent Ports installed a shell's listening ports open in the browser", async t => {
+  partyFixture();
+  const helper = "/fixture/herdr/mods/agent-ports/ports.py";
+  state.files = {[helper]:"# helper"};
+  const shells = {t2:[{pid:70, label:"npm run dev", kind:"node", shown:"npm run dev", startedAt:Date.now()}]};
+  state.exec = (_cmd, args) => {
+    if (args[1] === "shells") return {code:0, stdout:JSON.stringify(shells)};
+    if (args[0] === helper) {
+      assert.deepEqual(JSON.parse(args[2]), [70]);
+      return {code:0, stdout:JSON.stringify({"70":[{port:5173, host:"localhost"}, {port:9229, host:"localhost"}]})};
+    }
+    return {code:0, stdout:JSON.stringify(state.data)};
+  };
+  t.after(() => { delete state.exec; delete state.files; });
+  const screen = treeView();
+  await flush();
+  screen.poll(cx); await flush(); await flush();
+  const ids = elements(screen.render()).map(el => el.identifier);
+  assert.ok(ids.includes("port-t2-70-5173") && ids.includes("port-t2-70-9229"), "chips on the shell row");
+  assert.ok(ids.includes("port-card-t2-5173"), "and on the agent card");
+  let stopped = false;
+  part(screen,"port-card-t2-5173").click({}, {...cx, stop_propagation() { stopped = true; }});
+  await flush();
+  assert.ok(stopped, "the card itself doesn't jump");
+  assert.deepEqual(state.calls.find(c => c[0] === "open"), ["open", ["http://localhost:5173"]]);
+});
+
 test("the sidebar publishes a Claude terminal's changed files for the header and forgets closed ones", async () => {
   state.shared = {}; state.calls = []; state.panes = [];
   state.spaces = [{id:"s1", name:"One"}];

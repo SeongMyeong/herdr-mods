@@ -6,9 +6,10 @@ import { profiles, usageKey, text, hint, button, line, column, open, close, focu
 import { HistoryView } from "./history.js";
 import { Forms } from "./forms.js";
 import { KIND_ICONS, ProfileView, ago } from "./profile.js";
+import { addon, addonArgs, probeAddons } from "./addons.js";
 import { FilesView } from "./files.js";
 import { book, character, collection, observe, sessionKey } from "./characters.js";
-import { badge, openProfile, party, weaponTag } from "./party.js";
+import { badge, openProfile, party, portChips, weaponTag } from "./party.js";
 import { weaponOf } from "./weapons.js";
 import { Restorer } from "./restore.js";
 
@@ -78,6 +79,7 @@ export default class AgentBrowser extends View {
     this.cache = new Map();
     this.loading = new Set();
     this.shells = new Map();    // agent terminal -> the shells it runs now
+    this.ports = new Map();     // Agent Ports: shell pid -> [{port, host}]
     this.shellsAt = 0;
     if (this.p.mode === "history") {
       this.history = new HistoryView(cx,groups);
@@ -93,7 +95,7 @@ export default class AgentBrowser extends View {
       return;
     }
     if (!checking()) {
-      if (!this.p.mode) this.restorer = new Restorer();
+      if (!this.p.mode) { this.restorer = new Restorer(); probeAddons(cx, true); }
       cx.timer.after(100, cx => this.poll(cx));
       cx.timer.every(4000, cx => this.poll(cx));
     }
@@ -184,12 +186,22 @@ export default class AgentBrowser extends View {
         const r = await exec(python(), [appHome() + "/mods/agent-browser/bridge.py", "shells", JSON.stringify(targets)], {timeout:15000});
         if (r.code !== 0) return;
         const next = new Map(Object.entries(JSON.parse(r.stdout)).filter(([,list]) => Array.isArray(list) && list.length));
-        const before = JSON.stringify([...this.shells]);
+        const ports = await this.listening([...next.values()].flat().map(s => s.pid));
+        const before = JSON.stringify([[...this.shells], [...this.ports]]);
         this.shells = next;
-        if (JSON.stringify([...next]) !== before) cx.notify();
+        this.ports = ports;
+        if (JSON.stringify([[...next], [...ports]]) !== before) cx.notify();
       } catch { /* The sidebar keeps the last list until the next scan. */ }
       finally { this.shellsBusy = false; this.shellsAt = Date.now(); }
     });
+  }
+
+  async listening(pids) {
+    if (!addon("agent-ports") || !pids.length) return new Map();
+    try {
+      const r = await exec(python(), addonArgs("agent-ports", ["ports", JSON.stringify(pids)]), {timeout:15000});
+      return r.code === 0 ? new Map(Object.entries(JSON.parse(r.stdout)).map(([pid, list]) => [Number(pid), list])) : new Map();
+    } catch { return new Map(); }
   }
 
   poll(cx) {
@@ -212,6 +224,7 @@ export default class AgentBrowser extends View {
       observe(seen);
       pruneFiles(new Set(seen.filter(({row}) => row.session).map(({row}) => row.address)));
       this.syncSessions(seen.filter(item => !item.remote),cx);
+      probeAddons(cx);
       this.watchShells(seen,cx);
     }
     const wanted = this.requests(all);
@@ -298,6 +311,7 @@ export default class AgentBrowser extends View {
         .tooltip(shell.shown + "\nPID " + shell.pid + (started ? " · " + started : "") + "\n눌러서 프로필에서 보기 · 종료")
         .child(text(KIND_ICONS[shell.kind] || KIND_ICONS.shell,11).flex_none())
         .child(text(shell.label || shell.shown,12).truncate().flex_1().min_w(0).text_color(t.muted))
+        .children(portChips("port-" + row.address + "-" + shell.pid, this.ports.get(shell.pid)))
         .child(hint(started).flex_none()));
     }
     if (canRead(row)) {
@@ -391,7 +405,8 @@ export default class AgentBrowser extends View {
         const {status,working,preview,model} = this.activity(row);
         if (status === "working") group.running++;
         items.push({space:group.space,row,status,working,preview,model,
-          shells:group.space.machine ? [] : this.shells.get(row.address) ?? []});
+          shells:group.space.machine ? [] : this.shells.get(row.address) ?? [],
+          ports:group.space.machine ? [] : (this.shells.get(row.address) ?? []).flatMap(s => this.ports.get(s.pid) ?? [])});
       });
     }
     const {pinned,others} = spaceSections(all);
