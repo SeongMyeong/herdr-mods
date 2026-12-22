@@ -20,6 +20,7 @@
 | **4** | [DB Browser](#db-browser) | 连接 MySQL、MariaDB、PostgreSQL、Oracle 或 SQLite，查看和修改表数据，执行 SQL。 |
 | **5** | [Agent Ports](#agent-ports) | Agent Browser 附加组件：显示智能体 Shell 监听的端口，一键在浏览器中打开。 |
 | **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser 附加组件：多个智能体修改同一文件时发出提醒。 |
+| **7** | [Top Navigator](#top-nav) | 标签栏按钮：Run/DB/Git 面板、等待你回复的智能体、终端里运行的服务器。 |
 | **0** | 全部安装 | 安装当前版本包含的所有功能。 |
 
 <a id="install"></a>
@@ -73,6 +74,7 @@ python3 install.py --features all --activate
 
 - 也可以用功能 ID 指定安装项，例如 `--features agent-browser`、`--features file-path` 或 `--features agent-browser,file-path`。
 - 5～6 号[附加组件](#addons)需要 Agent Browser。首次安装请一起选择，例如 `--features agent-browser,agent-ports,agent-conflicts`。
+- 7 号 Top Navigator 适用于带有 Herdr 默认标签栏的布局。**서버**（服务器）按钮需要 [Agent Ports](#agent-ports)。
 - 省略 `--activate` 会安装文件并打印布局切换命令。自动化脚本应显式传入 `--features`。如果没有交互式终端且未指定功能，安装程序会更新已安装的功能，首次安装时只安装 Agent Browser。
 - 如果当前布局不兼容，请加上 `--layout main`。Agent Browser 需要同级的 Spaces 和 Agents 区块。File Path 需要兼容的终端标题栏或 Files 面板。
 - 首次安装时，如果选中了 Agent Browser，布局名为 `agent-browser`。如果只选 File Path，布局名为 `herdr-custom`。后续添加功能时名称保持不变。在 Herdr 中选回之前的布局即可恢复原界面。
@@ -259,6 +261,20 @@ File Path 会将兼容的面板复制为 `agent-browser-pane` 或 `agent-browser
 - 连接时会询问密码。连接成功后，密码保存在 macOS 钥匙串、为你的 Windows 账户加密的文件（DPAPI）或 Linux 的 `secret-tool` 中。密码不会写入连接列表，也不会作为命令行参数传递。在没有 `secret-tool` 的 Linux 上，每次重新打开 Herdr 都会再次询问。
 
 Oracle 连接和 Windows 上的运行只通过了自动测试。如果在真实服务器上表现不同，请提交 Issue。
+
+<a id="top-nav"></a>
+## Top Navigator · 标签栏按钮
+
+在标签栏的 **Files**、**Changes** 旁添加按钮。不改动 Herdr 原有的标签栏，而是让布局使用加了按钮的副本（`mods/top-nav-<标签栏>`）。
+
+| 按钮 | 作用 |
+| --- | --- |
+| **Run** · **DB** | 打开或关闭 [Run Configurations](#run-configs) 或 [DB Browser](#db-browser) 面板。仅在安装了该功能时显示。 |
+| **Git** | 原本没有任何布局显示的 Herdr 内置 Git 面板（分支图 · Fetch · Pull · Push · 提交）。安装 Top Navigator 后放入侧边面板。 |
+| **● 응답 N** · **● 완료 N** | 等待回复或批准的智能体（红色），以及在你没看时完成的智能体。悬停按等待时间从长到短列出，每次点击跳到下一个。没有时隐藏。 |
+| **서버 N** | 安装 [Agent Ports](#agent-ports) 后，列出 Herdr 终端及其下程序监听的 TCP 端口。悬停后点击某行在浏览器中打开，点击 **터미널** 跳到运行它的终端。不包括智能体 CLI 自己的端口。每 10 秒检查一次。 |
+
+如果 Herdr 更新后标签栏变化、找不到放按钮的位置，安装程序会保留原标签栏并给出提示。
 
 <a id="addons"></a>
 ## Agent Browser 附加组件

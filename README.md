@@ -20,6 +20,7 @@ Install any of these community mods and Agent Browser add-ons for [Herdr](https:
 | **4** | [DB Browser](#db-browser) | Connect to MySQL, MariaDB, PostgreSQL, Oracle or SQLite, browse and edit tables, and run SQL. |
 | **5** | [Agent Ports](#agent-ports) | Agent Browser add-on: the ports an agent's shells listen on, one click to open. |
 | **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser add-on: a warning when agents change the same file. |
+| **7** | [Top Navigator](#top-nav) | Buttons in the tab bar: Run, DB and Git panels, agents waiting on you, and the servers your terminals run. |
 | **0** | Install all | Install every feature included in this version. |
 
 <a id="install"></a>
@@ -73,6 +74,7 @@ python3 install.py --features all --activate
 
 - Feature IDs also work. Use `--features agent-browser`, `--features file-path` or `--features agent-browser,file-path`.
 - [Add-ons](#addons) 5 and 6 need Agent Browser. On a first install pick them together, e.g. `--features agent-browser,agent-ports,agent-conflicts`.
+- Top Navigator (7) works with any layout that has Herdr's tab bar. Its **서버** (servers) button needs [Agent Ports](#agent-ports).
 - Omit `--activate` to install files and print the layout switch command. For automation, specify `--features` explicitly. With no selection and no interactive terminal, the installer updates installed features or installs Agent Browser on a fresh profile.
 - If the current layout is incompatible, add `--layout main`. Agent Browser needs sibling Spaces and Agents blocks. File Path needs a compatible pane header or Files panel.
 - A first install that includes Agent Browser creates the `agent-browser` layout. Starting with File Path alone creates `herdr-custom`. Later additions keep that name. Choose your previous layout in Herdr to switch back.
@@ -259,6 +261,20 @@ Choose **DB 브라우저 열기** (Open DB Browser) in the command palette. **+ 
 - The password is asked for when you connect. After a successful connection it is kept in the macOS Keychain, in a file encrypted for your Windows account (DPAPI), or with `secret-tool` on Linux. It is never written to the connection list or passed as a command argument. On Linux without `secret-tool` you are asked again each time Herdr restarts.
 
 Oracle connections and Windows have been checked by automated tests only. Please open an issue if a real server behaves differently.
+
+<a id="top-nav"></a>
+## Top Navigator · buttons in the tab bar
+
+Adds buttons beside **Files** and **Changes** in the tab bar. Herdr's tab bar stays as it is: the layout points at a copy in `mods/top-nav-<bar>` with the buttons added.
+
+| Button | What it does |
+| --- | --- |
+| **Run** · **DB** | Opens or closes the [Run Configurations](#run-configs) or [DB Browser](#db-browser) panel. Each shows only when that feature is installed. |
+| **Git** | Herdr's own Git panel (branch graph, fetch, pull, push, commit), which no layout showed. Installing Top Navigator docks it in the side panel. |
+| **● 응답 N** · **● 완료 N** | Agents asking for an answer or approval (red), and agents that finished while you weren't looking. Hover for the list, longest wait first. Click to go to each in turn. Hidden when none. |
+| **서버 N** | With [Agent Ports](#agent-ports): the TCP ports Herdr's terminals and the programs under them listen on. Hover for the list. Click a row to open it in the browser, or **터미널** to go to the terminal running it. The agent CLIs' own ports are left out. Checked every 10 seconds. |
+
+If a Herdr update changes the tab bar so that the buttons no longer fit in, the installer keeps Herdr's original bar and says so.
 
 <a id="addons"></a>
 ## Agent Browser add-ons

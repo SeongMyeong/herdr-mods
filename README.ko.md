@@ -22,6 +22,7 @@
 | **4** | [DB Browser](#db-browser) | MySQL, MariaDB, PostgreSQL, Oracle, SQLite에 접속해 테이블을 보고 고치고 SQL을 실행합니다. |
 | **5** | [Agent Ports](#agent-ports) | Agent Browser 애드온 · 에이전트 셸이 연 포트를 표시하고 브라우저로 바로 엽니다. |
 | **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser 애드온 · 여러 에이전트가 같은 파일을 고치면 경고합니다. |
+| **7** | [Top Navigator](#top-nav) | 상단 탭 바 버튼 · Run/DB/Git 패널, 답을 기다리는 에이전트, 터미널에서 실행 중인 서버 |
 | **0** | **전체 설치** | 현재 배포본에 들어 있는 모든 기능을 설치합니다. |
 
 <a id="install"></a>
@@ -89,6 +90,7 @@ python3 install.py --features all --activate
 
 - 번호 대신 `--features agent-browser`, `--features file-path` 또는 `--features agent-browser,file-path`도 사용할 수 있습니다.
 - 5~6번 [애드온](#addons)은 Agent Browser가 필요합니다. 처음이라면 `--features agent-browser,agent-ports,agent-conflicts`처럼 함께 고르세요.
+- 7번 Top Navigator는 Herdr 기본 탭 바가 있는 레이아웃이면 됩니다. **서버** 버튼은 [Agent Ports](#agent-ports)가 있어야 나타납니다.
 - `--activate`를 빼면 파일만 설치하고 마지막에 레이아웃 전환 명령을 표시합니다. 자동화에서는 `--features`로 선택을 명시하세요. 메뉴를 사용할 수 없는 환경에서 선택 옵션을 생략하면 기존 설치 기능을 업데이트하며, 첫 설치는 Agent Browser만 설치합니다.
 - 현재 레이아웃이 호환되지 않으면 `--layout main`을 추가해 기본 레이아웃에서 시작하세요. Agent Browser는 같은 영역의 Spaces와 Agents 블록이 필요합니다. File Path는 호환되는 터미널 헤더나 Files 패널이 필요합니다.
 - 처음에 Agent Browser를 포함하면 `agent-browser`, File Path만 선택하면 `herdr-custom`이라는 개인 레이아웃이 만들어집니다. 이후 기능을 추가해도 이 이름은 유지됩니다. 원래 화면으로 돌아가려면 Herdr 레이아웃 선택기에서 이전 레이아웃을 고르세요.
@@ -298,6 +300,20 @@ Codex 연동은 현재 터미널에 보이는 경로를 사용합니다. **File 
 - 비밀번호는 연결할 때 묻고, 연결에 성공하면 macOS 키체인, Windows 사용자 계정 암호화(DPAPI), Linux `secret-tool` 중 하나에 보관합니다. 연결 목록 파일에는 넣지 않으며 명령 인수로도 넘기지 않습니다. `secret-tool`이 없는 Linux에서는 Herdr를 다시 열 때마다 묻습니다.
 
 Oracle 연결과 Windows에서의 동작은 자동 테스트로만 확인했습니다. 실제 서버에서 문제가 보이면 이슈로 알려 주세요.
+
+<a id="top-nav"></a>
+## Top Navigator · 상단 탭 바 버튼
+
+상단 탭 바의 **Files**, **Changes** 옆에 버튼을 더합니다. Herdr의 원래 탭 바는 건드리지 않고, 버튼을 넣은 사본(`mods/top-nav-<탭 바>`)을 레이아웃이 쓰도록 바꿉니다.
+
+| 버튼 | 하는 일 |
+| --- | --- |
+| **Run** · **DB** | [Run Configurations](#run-configs)나 [DB Browser](#db-browser) 패널을 열고 닫습니다. 그 기능이 설치되어 있을 때만 보입니다. |
+| **Git** | 어느 레이아웃에도 없던 Herdr 기본 Git 패널(브랜치 그래프 · Fetch · Pull · Push · 커밋)입니다. Top Navigator를 설치하면 오른쪽 패널에 들어갑니다. |
+| **● 응답 N** · **● 완료 N** | 답이나 승인을 기다리는 에이전트(빨강)와, 보지 않는 사이 끝난 에이전트입니다. 마우스를 올리면 오래 기다린 순서로 목록이 나오고, 누를 때마다 다음 에이전트로 이동합니다. 없으면 숨습니다. |
+| **서버 N** | [Agent Ports](#agent-ports)가 있으면, Herdr 터미널과 그 아래 프로그램이 연 TCP 포트를 모아 보여 줍니다. 마우스를 올려 목록에서 행을 누르면 브라우저로 열고, **터미널**을 누르면 그 서버를 실행한 터미널로 갑니다. 에이전트 CLI가 내부용으로 여는 포트는 뺍니다. 10초마다 확인합니다. |
+
+Herdr 업데이트로 탭 바가 바뀌어 버튼을 넣을 자리를 찾지 못하면, 설치기는 원래 탭 바를 그대로 두고 알려 줍니다.
 
 <a id="addons"></a>
 ## Agent Browser 애드온
