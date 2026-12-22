@@ -27,6 +27,17 @@ export async function openFolder(folder, platform) {
 }
 
 
+// Opens a web address in the default browser.
+export async function openUrl(url, platform) {
+  try {
+    if (platform === "macos") return (await exec("open", [url])).code === 0;
+    // Explorer hands an http address to the default browser and reports exit code 1 even then.
+    if (platform === "windows") { await exec("explorer.exe", [url]); return true; }
+    if (platform === "linux") return (await exec("xdg-open", [url])).code === 0;
+  } catch { /* No browser to hand it to. */ }
+  return false;
+}
+
 // The agent's own tab gets the editor, as a Cmd-click on a path in its terminal would.
 export function openInEditor(address, path) {
   const own = panes().find(p => p.terminal === address);

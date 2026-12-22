@@ -381,6 +381,78 @@ test("the Spaces tree lists the shells each local agent runs and opens its profi
   assert.ok(!texts(screen.render()).join(" | ").includes("npm run dev"));
 });
 
+test("with Agent Ports installed a shell's listening ports open in the browser", async t => {
+  partyFixture();
+  const helper = "/fixture/herdr/mods/agent-ports/ports.py";
+  state.files = {[helper]:"# helper"};
+  const shells = {t2:[{pid:70, label:"npm run dev", kind:"node", shown:"npm run dev", startedAt:Date.now()}]};
+  state.exec = (_cmd, args) => {
+    if (args[1] === "shells") return {code:0, stdout:JSON.stringify(shells)};
+    if (args[0] === helper) {
+      assert.deepEqual(JSON.parse(args[2]), [70]);
+      return {code:0, stdout:JSON.stringify({"70":[{port:5173, host:"localhost"}, {port:9229, host:"localhost"}]})};
+    }
+    return {code:0, stdout:JSON.stringify(state.data)};
+  };
+  t.after(() => { delete state.exec; delete state.files; });
+  const screen = treeView();
+  await flush();
+  screen.poll(cx); await flush(); await flush();
+  const ids = elements(screen.render()).map(el => el.identifier);
+  assert.ok(ids.includes("port-t2-70-5173") && ids.includes("port-t2-70-9229"), "chips on the shell row");
+  assert.ok(ids.includes("port-card-t2-5173"), "and on the agent card");
+  let stopped = false;
+  part(screen,"port-card-t2-5173").click({}, {...cx, stop_propagation() { stopped = true; }});
+  await flush();
+  assert.ok(stopped, "the card itself doesn't jump");
+  assert.deepEqual(state.calls.find(c => c[0] === "open"), ["open", ["http://localhost:5173"]]);
+});
+
+test("with Agent Conflicts installed agents that changed the same file get a badge and a warning", async t => {
+  state.shared = {}; state.calls = []; state.panes = [];
+  state.spaces = [{id:"s1", name:"One"}, {id:"s2", name:"Two"}];
+  state.agents = [{address:"t1", space:"s1", app:"claude"}, {address:"t2", space:"s2", app:"claude"}];
+  state.terminals = state.agents.map(a => ({address:a.address, state:"live",
+    labels:{"agent-browser.session":JSON.stringify(["claude","","c-" + a.address])}}));
+  state.shared[key] = [{id:"cc",name:"Claude",argv:["claude"],adapter:"claude",enabled:true}];
+  const helper = "/fixture/herdr/mods/agent-conflicts/conflicts.py";
+  state.files = {[helper]:"# helper"};
+  const now = new Date().toISOString();
+  let found = [{path:"/work/app/api.ts", agents:[{address:"t1", action:"update", at:now}, {address:"t2", action:"update", at:now}]}];
+  const checks = [];
+  state.exec = (_cmd, args) => {
+    if (args[0] === helper) { checks.push(JSON.parse(args[2])); return {code:0, stdout:JSON.stringify({conflicts:found})}; }
+    if (args[1] === "agent-profile") return {code:0, stdout:JSON.stringify({files:[
+      {path:"/work/app/api.ts", name:"api.ts", folder:"/work/app", action:"update", at:now, exists:true},
+      {path:"/work/app/b.ts", name:"b.ts", folder:"/work/app", action:"update", at:now, exists:true}], errors:{}})};
+    if (args[1] === "shells") return {code:0, stdout:"{}"};
+    return {code:0, stdout:JSON.stringify(state.data)};
+  };
+  t.after(() => { delete state.exec; delete state.files; });
+  const screen = treeView();
+  await flush();
+  screen.poll(cx); await flush();
+  assert.deepEqual(checks[0].map(c => c.slice(0, 3)), [["t1","claude","c-t1"], ["t2","claude","c-t2"]]);
+  const shown = () => texts(screen.render()).join(" | ");
+  assert.ok(shown().includes("⚠ 충돌 1") && shown().includes("⚠ 1"), shown());
+  assert.ok(!state.calls.some(c => c[0] === "notify"), "conflicts found at start only get badges");
+  found = [...found, {path:"/work/app/db.ts", agents:[{address:"t2", action:"update", at:now}, {address:"t1", action:"create", at:now}]}];
+  screen.conflictsAt = 0; screen.poll(cx); await flush();
+  const warnings = state.calls.filter(c => c[0] === "notify");
+  assert.equal(warnings.length, 1, "a new one is announced once");
+  assert.equal(warnings[0][1].level, "warning");
+  assert.ok(warnings[0][1].body.startsWith("db.ts · "), warnings[0][1].body);
+  screen.conflictsAt = 0; screen.poll(cx); await flush();
+  assert.equal(state.calls.filter(c => c[0] === "notify").length, 1);
+  // The changed-files window marks the shared file and names the other agent.
+  const browser = view({mode:"files", terminal:"t1"});
+  await flush();
+  assert.ok(elements(browser.render()).some(el => el.identifier === "files-conflict"));
+  assert.ok(texts(browser.render()).some(s => s.includes("다른 에이전트도 고친 파일입니다") && s.includes("(Two)")));
+  click(browser, "files-row-1");
+  assert.ok(!elements(browser.render()).some(el => el.identifier === "files-conflict"));
+});
+
 test("the sidebar publishes a Claude terminal's changed files for the header and forgets closed ones", async () => {
   state.shared = {}; state.calls = []; state.panes = [];
   state.spaces = [{id:"s1", name:"One"}];

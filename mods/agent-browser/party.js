@@ -1,10 +1,28 @@
 import { div, svg } from "gpui-kit";
 import { HoverCard, v_flex } from "gpui-base";
-import { shared, setShared, theme } from "herdr";
+import { notify, shared, setShared, theme, window } from "herdr";
 import { button, hint, line, open, text } from "./controls.js";
 import { book, character, collection, portrait } from "./characters.js";
 import { previewCard, waitLabel } from "./preview.js";
 import { weaponOf } from "./weapons.js";
+import { openUrl } from "./profile.js";
+
+// Agent Ports: a chip per listening port that opens it in the browser.
+export function portChips(id, ports, size = 10.5) {
+  const t = theme();
+  const unique = [...new Map((ports ?? []).map(p => [p.port, p])).values()];
+  return unique.slice(0, 3).map(({port, host}) => {
+    const url = "http://" + host + ":" + port;
+    return div().id(id + "-" + port).flex_none().px(4).rounded(3).text_size(size).text_color(t.accent).bg(t.input)
+      .cursor_pointer().hover(s => s.bg(t.hover)).tooltip(url + " 열기")
+      .on_click((_e,cx) => {
+        cx.stop_propagation();
+        cx.spawn(async () => {
+          if (!await openUrl(url, window()?.platform)) notify({title:"브라우저를 열 수 없습니다", body:url, level:"error"});
+        });
+      }).child(":" + port);
+  });
+}
 
 const activeKey = "agent-browser.active-only.v1";
 const rank = {working:0,blocked:1,error:2,done:4,idle:4,unknown:5};
@@ -73,6 +91,8 @@ function card(item, hero, jump) {
   const shells = item.shells ?? [];
   if (shells.length) label.child(text("셸 " + shells.length,10.5).flex_none().text_color(t.working)
     .tooltip("실행 중인 셸\n" + shells.map(s => s.label || s.shown).join("\n")));
+  if (item.ports?.length) label.children(portChips("port-card-" + row.address, item.ports));
+  if (item.clash) label.child(text("⚠ 충돌 " + item.clash.count,10.5).flex_none().text_color(t.blocked).tooltip(item.clash.tip));
   const wait = waitLabel(item);
   label.child(wait ? text(wait,11).flex_none().text_color(t.blocked) : badge(status));
   info.child(label);

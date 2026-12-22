@@ -12,7 +12,7 @@
 
 <sub>Herdr에서 예시 데이터로 촬영한 화면입니다. 비교하기 쉽도록 두 캐릭터의 미리보기와 세션 기록 창을 나란히 배치했습니다.</sub>
 
-[Herdr](https://github.com/herdrdev/herdr-app)에서 쓸 수 있는 네 가지 모드입니다. 필요한 기능만 골라 설치하고 나중에 같은 설치기로 [다른 기능을 추가](#update)할 수 있습니다.
+[Herdr](https://github.com/herdrdev/herdr-app)에서 쓸 수 있는 네 가지 모드와 Agent Browser 애드온 두 가지입니다. 필요한 기능만 골라 설치하고 나중에 같은 설치기로 [다른 기능을 추가](#update)할 수 있습니다.
 
 | 입력 | 설치할 기능 | 달라지는 부분 |
 |:---:|---|---|
@@ -20,6 +20,8 @@
 | **2** | [File Path](#file-location) | 열린 파일의 경로를 확인하고 Files나 Finder, 파일 탐색기에서 찾을 수 있습니다. |
 | **3** | [Run Configurations](#run-configs) | 서버 실행 구성을 저장하고 JDK와 Node 버전, 프로필을 지정해 실행하거나 디버그합니다. |
 | **4** | [DB Browser](#db-browser) | MySQL, MariaDB, PostgreSQL, Oracle, SQLite에 접속해 테이블을 보고 고치고 SQL을 실행합니다. |
+| **5** | [Agent Ports](#agent-ports) | Agent Browser 애드온 · 에이전트 셸이 연 포트를 표시하고 브라우저로 바로 엽니다. |
+| **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser 애드온 · 여러 에이전트가 같은 파일을 고치면 경고합니다. |
 | **0** | **전체 설치** | 현재 배포본에 들어 있는 모든 기능을 설치합니다. |
 
 <a id="install"></a>
@@ -86,6 +88,7 @@ python3 install.py --features all --activate
 ```
 
 - 번호 대신 `--features agent-browser`, `--features file-path` 또는 `--features agent-browser,file-path`도 사용할 수 있습니다.
+- 5~6번 [애드온](#addons)은 Agent Browser가 필요합니다. 처음이라면 `--features agent-browser,agent-ports,agent-conflicts`처럼 함께 고르세요.
 - `--activate`를 빼면 파일만 설치하고 마지막에 레이아웃 전환 명령을 표시합니다. 자동화에서는 `--features`로 선택을 명시하세요. 메뉴를 사용할 수 없는 환경에서 선택 옵션을 생략하면 기존 설치 기능을 업데이트하며, 첫 설치는 Agent Browser만 설치합니다.
 - 현재 레이아웃이 호환되지 않으면 `--layout main`을 추가해 기본 레이아웃에서 시작하세요. Agent Browser는 같은 영역의 Spaces와 Agents 블록이 필요합니다. File Path는 호환되는 터미널 헤더나 Files 패널이 필요합니다.
 - 처음에 Agent Browser를 포함하면 `agent-browser`, File Path만 선택하면 `herdr-custom`이라는 개인 레이아웃이 만들어집니다. 이후 기능을 추가해도 이 이름은 유지됩니다. 원래 화면으로 돌아가려면 Herdr 레이아웃 선택기에서 이전 레이아웃을 고르세요.
@@ -295,6 +298,29 @@ Codex 연동은 현재 터미널에 보이는 경로를 사용합니다. **File 
 - 비밀번호는 연결할 때 묻고, 연결에 성공하면 macOS 키체인, Windows 사용자 계정 암호화(DPAPI), Linux `secret-tool` 중 하나에 보관합니다. 연결 목록 파일에는 넣지 않으며 명령 인수로도 넘기지 않습니다. `secret-tool`이 없는 Linux에서는 Herdr를 다시 열 때마다 묻습니다.
 
 Oracle 연결과 Windows에서의 동작은 자동 테스트로만 확인했습니다. 실제 서버에서 문제가 보이면 이슈로 알려 주세요.
+
+<a id="addons"></a>
+## Agent Browser 애드온
+
+아래 두 기능은 **Agent Browser에 붙는 애드온**입니다. Agent Browser와 함께 설치해야 하며(`--features agent-browser,agent-ports`처럼), 이미 Agent Browser가 있다면 애드온만 골라 추가하면 됩니다. 애드온은 `mods/<이름>` 폴더에 Python 도우미만 설치하고 레이아웃이나 Agent Browser 파일은 바꾸지 않습니다. Agent Browser가 30초 안에 폴더를 찾아 해당 화면을 켜므로 Herdr를 다시 시작할 필요가 없습니다. 지우려면 그 폴더를 삭제하세요.
+
+<a id="agent-ports"></a>
+### 🔌 Agent Ports · 에이전트가 연 포트 바로 열기
+
+에이전트가 띄운 셸(`npm run dev`, `./gradlew bootRun` 등)과 그 아래 프로세스가 여는 TCP 포트를 찾아 **:5173** 같은 칩으로 보여 줍니다. 칩은 Spaces 트리의 셸 줄과 Agents 카드에 붙고, 누르면 기본 브라우저에서 `http://localhost:5173`이 열립니다.
+
+- 5초마다 셸 목록과 함께 확인합니다. macOS·Linux는 `lsof`(없으면 `ss`), Windows는 `netstat`을 사용합니다.
+- 내 컴퓨터에서 실행 중인 에이전트만 대상입니다.
+
+<a id="agent-conflicts"></a>
+### ⚠️ Agent Conflicts · 같은 파일을 고친 에이전트 경고
+
+여러 에이전트를 동시에 돌릴 때 **최근 12시간 안에 두 에이전트 이상이 고친 파일**을 찾아 알려 줍니다.
+
+- 해당 에이전트의 카드에 **⚠ 충돌 N**, Spaces 트리 행에 **⚠ N**이 붙습니다. 마우스를 올리면 파일과 함께 고친 다른 에이전트가 보입니다.
+- 새 충돌이 생기면 한 번 경고 알림을 보냅니다. Herdr를 열 때 이미 있던 충돌은 배지만 표시합니다.
+- 작업 파일 브라우저에서는 충돌한 파일 옆에 ⚠가 붙고, 파일을 고르면 다른 에이전트 이름이 표시됩니다.
+- 15초마다 내 컴퓨터의 Claude Code·Codex 세션 기록을 읽어 확인합니다. 셸 명령으로 바꾼 파일은 세지 않습니다.
 
 <a id="troubleshooting"></a>
 ## 문제 해결

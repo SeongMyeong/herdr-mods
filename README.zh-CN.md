@@ -10,7 +10,7 @@
 
 *Luna 正在检查结账流程，Miru 在等你选定按钮颜色。点击 Miru 就能在 `design-kit` 中回复。你也可以从右侧的历史记录中恢复 Nova 的会话，继续撰写版本说明。示例图将两张悬浮卡片和历史记录窗口并排展示。*
 
-这里有四个为 [Herdr](https://github.com/herdrdev/herdr-app) 开发的社区扩展。可以在同一个布局中一起使用，也可以先安装一部分，[以后再添加其他的](#update)。
+这里有四个为 [Herdr](https://github.com/herdrdev/herdr-app) 开发的社区扩展和两个 Agent Browser 附加组件。可以在同一个布局中一起使用，也可以先安装一部分，[以后再添加其他的](#update)。
 
 | 编号 | 功能 | 用途 |
 |:---:|---|---|
@@ -18,6 +18,8 @@
 | **2** | [File Path](#file-location) | 在 Herdr 的 Files 中定位生成的文件，复制绝对路径，或在 Finder、文件资源管理器中选中文件。 |
 | **3** | [Run Configurations](#run-configs) | 保存各个服务的启动方式，指定 JDK 或 Node 版本和 Profile，然后运行或调试。 |
 | **4** | [DB Browser](#db-browser) | 连接 MySQL、MariaDB、PostgreSQL、Oracle 或 SQLite，查看和修改表数据，执行 SQL。 |
+| **5** | [Agent Ports](#agent-ports) | Agent Browser 附加组件：显示智能体 Shell 监听的端口，一键在浏览器中打开。 |
+| **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser 附加组件：多个智能体修改同一文件时发出提醒。 |
 | **0** | 全部安装 | 安装当前版本包含的所有功能。 |
 
 <a id="install"></a>
@@ -70,6 +72,7 @@ python3 install.py --features all --activate
 ```
 
 - 也可以用功能 ID 指定安装项，例如 `--features agent-browser`、`--features file-path` 或 `--features agent-browser,file-path`。
+- 5～6 号[附加组件](#addons)需要 Agent Browser。首次安装请一起选择，例如 `--features agent-browser,agent-ports,agent-conflicts`。
 - 省略 `--activate` 会安装文件并打印布局切换命令。自动化脚本应显式传入 `--features`。如果没有交互式终端且未指定功能，安装程序会更新已安装的功能，首次安装时只安装 Agent Browser。
 - 如果当前布局不兼容，请加上 `--layout main`。Agent Browser 需要同级的 Spaces 和 Agents 区块。File Path 需要兼容的终端标题栏或 Files 面板。
 - 首次安装时，如果选中了 Agent Browser，布局名为 `agent-browser`。如果只选 File Path，布局名为 `herdr-custom`。后续添加功能时名称保持不变。在 Herdr 中选回之前的布局即可恢复原界面。
@@ -256,6 +259,29 @@ File Path 会将兼容的面板复制为 `agent-browser-pane` 或 `agent-browser
 - 连接时会询问密码。连接成功后，密码保存在 macOS 钥匙串、为你的 Windows 账户加密的文件（DPAPI）或 Linux 的 `secret-tool` 中。密码不会写入连接列表，也不会作为命令行参数传递。在没有 `secret-tool` 的 Linux 上，每次重新打开 Herdr 都会再次询问。
 
 Oracle 连接和 Windows 上的运行只通过了自动测试。如果在真实服务器上表现不同，请提交 Issue。
+
+<a id="addons"></a>
+## Agent Browser 附加组件
+
+下面两项是 **Agent Browser 的附加组件**。请与它一起安装（例如 `--features agent-browser,agent-ports`），或在已安装 Agent Browser 时只添加附加组件。附加组件只会在 `mods/<名称>` 中安装 Python 辅助脚本，不修改布局和 Agent Browser 的文件。Agent Browser 会在 30 秒内发现该文件夹并启用对应界面，无需重启 Herdr。删除该文件夹即可卸载。
+
+<a id="agent-ports"></a>
+### 🔌 Agent Ports · 直接打开智能体开启的端口
+
+找出智能体启动的 Shell（`npm run dev`、`./gradlew bootRun` 等）及其子进程监听的 TCP 端口，以 **:5173** 这样的标签显示在 Spaces 的 Shell 行和智能体卡片上。点击即可在默认浏览器中打开 `http://localhost:5173`。
+
+- 每 5 秒随 Shell 列表一起检查。macOS 和 Linux 使用 `lsof`（没有时用 `ss`），Windows 使用 `netstat`。
+- 只针对在本机运行的智能体。
+
+<a id="agent-conflicts"></a>
+### ⚠️ Agent Conflicts · 多个智能体修改同一文件时提醒
+
+同时运行多个智能体时，找出**最近 12 小时内被两个及以上智能体修改的文件**。
+
+- 相关智能体的卡片显示 **⚠ 충돌 N**（冲突），Spaces 行显示 **⚠ N**；悬停可查看文件和其他智能体。
+- 新冲突只提醒一次。打开 Herdr 时已存在的冲突只显示标记。
+- 改动文件浏览器会在这些文件旁标出 ⚠，选中后显示其他智能体的名称。
+- 每 15 秒从本机的 Claude Code 和 Codex 会话记录检查。仅通过 Shell 命令修改的文件不计入。
 
 <a id="troubleshooting"></a>
 ## 常见问题

@@ -11,6 +11,8 @@ const REFRESH_MS = 6000;
 const PREVIEW_BYTES = 64 * 1024;
 const PREVIEW_LINES = 400;
 const changedKey = "agent-browser.changed-files.v1";
+// Agent Conflicts, as the sidebar last found them.
+const conflictsKey = "agent-browser.conflicts.v1";
 const windowsPath = /^(?:[A-Za-z]:[\\/]|\\\\)/;
 // Reads the start of a file as text on any host Herdr runs on; a NUL byte marks a binary file.
 const READ = "import sys\nb=open(sys.argv[1],'rb').read(int(sys.argv[2]))\n" +
@@ -116,6 +118,17 @@ export class FilesView {
     });
   }
 
+  // The other agents that changed this file too, by name.
+  others(agent, path) {
+    const conflict = (shared(conflictsKey) ?? []).find(c => c.path === path && c.agents.some(a => a.address === agent.address));
+    if (!conflict) return [];
+    const agents = this.agents();
+    return conflict.agents.filter(a => a.address !== agent.address).map(a => {
+      const known = agents.find(x => x.address === a.address);
+      return known ? known.name + " (" + known.spaceName + ")" : a.address;
+    });
+  }
+
   agentList(agents, current, t) {
     const list = v_flex().id("files-agents").w(200).flex_none().min_h(0).gap(2).p(6).overflow_y_scrollbar()
       .border_r_1().border_color(t.border);
@@ -159,7 +172,9 @@ export class FilesView {
         .on_click((_e,cx) => { this.select(cx, agent, entry.list, file.path); cx.notify(); })
         .child(text(mark,12).w(14).flex_none().text_color(tone))
         .child(v_flex().flex_1().min_w(0)
-          .child(text(file.name,12.5).truncate().text_color(file.exists ? t.foreground : t.dim))
+          .child(line().gap(4).child(text(file.name,12.5).truncate().min_w(0).text_color(file.exists ? t.foreground : t.dim))
+            .children(this.others(agent, file.path).length ? [text("⚠",11.5).flex_none().text_color(t.blocked)
+              .tooltip("다른 에이전트도 고친 파일\n" + this.others(agent, file.path).join("\n"))] : []))
           .child(hint(tail(file.folder)).truncate()))
         .child(hint(ago(Date.parse(file.at))).flex_none()));
     });
@@ -209,6 +224,10 @@ export class FilesView {
       .child(hint([label, file.edits > 1 ? file.edits + "번 변경" : "", ago(Date.parse(file.at)) + " 전",
         file.exists ? "" : "지금은 없는 파일"].filter(Boolean).join("  ·  ")))
       .child(this.actions(agent, file, t));
+    const others = this.others(agent, file.path);
+    if (others.length) pane.child(line().id("files-conflict").gap(6).rounded(5).px(8).py(5).bg(t.input)
+      .child(text("⚠",12).flex_none().text_color(t.blocked))
+      .child(text("다른 에이전트도 고친 파일입니다: " + others.join(", "),12).text_color(t.blocked)));
     const box = v_flex().id("files-preview").flex_1().min_h(0).rounded(6).p(8).bg(t.input)
       .overflow_y_scrollbar().overflow_x_scrollbar();
     const preview = this.preview?.path === file.path ? this.preview : null;

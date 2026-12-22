@@ -346,14 +346,29 @@ def managed_paths(mod=NAME, required=BROWSER_FILES):
     return files
 
 
+def claim_folder(app, mod, owned):
+    """Refuse to write over a folder the person made themselves."""
+    folder = app / "mods" / mod
+    if (not any(Path(k).parts[1] == mod for k in owned) and folder.exists()
+            and any(p.name not in HERDR_GENERATED_FILES for p in folder.iterdir())):
+        raise InstallError(f"A personal folder already exists at {folder}. Move it aside and retry.")
+
+
+def add_addon(mod, required):
+    """An Agent Browser add-on: helpers Agent Browser runs once it finds them. No view and no layout change,
+    so the folder has no mod.json and Herdr leaves it alone."""
+    def build(app, layout, files, owned, update):
+        if update:
+            claim_folder(app, mod, owned)
+            files.update(managed_paths(mod, required))
+    return build
+
+
 def add_panel(mod, required):
     """A mod that opens from the command palette, and docks in the side panel when the layout has one."""
     def build(app, layout, files, owned, update):
         if update:
-            folder = app / "mods" / mod
-            if (not any(Path(k).parts[1] == mod for k in owned) and folder.exists()
-                    and any(p.name not in HERDR_GENERATED_FILES for p in folder.iterdir())):
-                raise InstallError(f"A personal folder already exists at {folder}. Move it aside and retry.")
+            claim_folder(app, mod, owned)
             files.update(managed_paths(mod, required))
         nodes = {}
         shown = False
@@ -383,6 +398,7 @@ class Feature(NamedTuple):
     summary: str
     mods: tuple
     build: Callable
+    needs: str = ""
 
 
 # Append new entries so published menu numbers stay stable. The key is the
@@ -395,6 +411,10 @@ FEATURES = {
                            add_panel("run-configs", ("mod.json", "main.js", "model.js", "runs.py"))),
     "db-browser": Feature("DB Browser", "MySQL · PostgreSQL · Oracle · SQLite 접속과 쿼리", ("db-browser",),
                           add_panel("db-browser", ("mod.json", "main.js", "engine.js", "sql.js", "db.py"))),
+    "agent-ports": Feature("Agent Ports", "에이전트 셸이 연 포트 · localhost 바로 열기", ("agent-ports",),
+                           add_addon("agent-ports", ("ports.py",)), NAME),
+    "agent-conflicts": Feature("Agent Conflicts", "여러 에이전트가 같은 파일을 고치면 경고", ("agent-conflicts",),
+                               add_addon("agent-conflicts", ("conflicts.py",)), NAME),
 }
 
 
@@ -414,7 +434,8 @@ def catalog(installed):
     print("\nHerdr Mods · 선택 설치\n")
     for number, (key, feature) in enumerate(FEATURES.items(), 1):
         status = " [설치됨]" if key in installed else ""
-        print(f"  {number}  {feature.title} ({key}){status}\n     {feature.summary}")
+        needs = f" · {FEATURES[feature.needs].title} 필요" if feature.needs else ""
+        print(f"  {number}  {feature.title} ({key}){status}\n     {feature.summary}{needs}")
     print("  0  전체 설치     Q  취소")
 
 
@@ -549,6 +570,11 @@ def read_receipt(app):
 def install(app, codex, layout_name, selected=(NAME,)):
     old_receipt, receipt, installed = read_receipt(app)
     enabled = [k for k in FEATURES if k in selected or k in installed]
+    for key in enabled:
+        needs = FEATURES[key].needs
+        if needs and needs not in enabled:
+            raise InstallError(f"{FEATURES[key].title}은(는) {FEATURES[needs].title}와 함께 설치하세요. "
+                               f"예: --features {needs},{key}")
     # Keep the first layout name for upgrades, including saved sizes and shortcuts.
     target = receipt.get("layout", NAME if old_receipt or NAME in selected else CUSTOM_LAYOUT)
     if target not in (NAME, CUSTOM_LAYOUT):
