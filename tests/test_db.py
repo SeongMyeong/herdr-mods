@@ -148,7 +148,8 @@ class DbTests(unittest.TestCase):
             self.assertEqual((result['columns'], result['rows']), (['ID', 'NAME'], [['1', '한글'], ['2', None]]))
             seen = json.loads(self.log.read_text(encoding='utf-8'))
             self.assertEqual(seen['argv'][:2], ['-S', '/nolog'])
-            self.assertNotIn('ti', ' '.join(seen['argv']))
+            # The whole password: a random temp file name can contain any short piece of it.
+            self.assertNotIn('ti"ger', ' '.join(seen['argv']))
             script = Path(str(self.log) + '.sql').read_text(encoding='utf-8')
             self.assertIn('CONNECT scott/"ti""ger"@ora:1522:XE', script)
             self.assertIn('SET AUTOCOMMIT OFF', script)
