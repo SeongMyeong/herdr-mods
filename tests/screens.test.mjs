@@ -359,6 +359,44 @@ test("the changed-files browser lists each agent's files, previews one and opens
   assert.ok(shown().includes("main.py") && !texts(browser.render()).includes("new.ts"), shown());
 });
 
+test("with Agent Diff installed the browser counts changed lines and shows the diff first", async t => {
+  state.shared = {}; state.calls = [];
+  state.spaces = [{id:"local", name:"Project"}];
+  state.agents = [{address:"t3", space:"local", app:"claude"}];
+  state.panes = [{pane:"p3", tab:"tab-1", terminal:"t3"}];
+  state.terminals = [{address:"t3", state:"live", labels:{"agent-browser.session":JSON.stringify(["claude","","c-3"])}}];
+  state.shared[key] = [{id:"cc",name:"Claude",argv:["claude"],adapter:"claude",enabled:true}];
+  const now = new Date().toISOString();
+  const helper = "/fixture/herdr/mods/agent-diff/diff.py";
+  state.files = {[helper]:"# helper"};
+  state.exec = (_cmd, args) => {
+    if (args[1] === "agent-profile") return {code:0, stdout:JSON.stringify({files:[
+      {path:"/work/app/a.ts", name:"a.ts", folder:"/work/app", action:"update", at:now, exists:true},
+      {path:"/work/app/b.ts", name:"b.ts", folder:"/work/app", action:"update", at:now, exists:true}], errors:{}})};
+    if (args[0] === helper && args[1] === "stats") {
+      assert.deepEqual(JSON.parse(args[2]), ["/work/app/a.ts", "/work/app/b.ts"]);
+      return {code:0, stdout:JSON.stringify({"/work/app/a.ts":{status:"modified", added:12, removed:3}, "/work/app/b.ts":{status:"clean"}})};
+    }
+    if (args[0] === helper && args[1] === "diff") return {code:0, stdout:JSON.stringify(args[2] === "/work/app/a.ts" ?
+      {status:"modified", text:"diff --git a/a.ts b/a.ts\n--- a/a.ts\n+++ b/a.ts\n@@ -1,2 +1,2 @@\n-const old = 1;\n+const fresh = 2;", truncated:false} :
+      {status:"clean", text:"", truncated:false})};
+    if (args[0] === "-c") return {code:0, stdout:"const fresh = 2;"};
+    return {code:0, stdout:"{}"};
+  };
+  t.after(() => { delete state.exec; delete state.files; state.panes = []; });
+  const browser = view({mode:"files", terminal:"t3"});
+  await flush(); await flush();
+  const shown = () => texts(browser.render());
+  assert.ok(shown().includes("+12") && shown().includes("−3"), "the list counts the changed lines");
+  assert.ok(shown().includes("-const old = 1;") && shown().includes("+const fresh = 2;"), "the diff comes first");
+  assert.ok(!shown().includes("+++ b/a.ts"), "file headers are left out");
+  click(browser,"files-tab-file");
+  assert.ok(shown().includes("const fresh = 2;") && !shown().includes("-const old = 1;"));
+  click(browser,"files-tab-diff");
+  click(browser,"files-row-1"); await flush();
+  assert.ok(shown().some(s => s.includes("HEAD와 차이가 없습니다")), shown().join(" | "));
+});
+
 test("the Spaces tree lists the shells each local agent runs and opens its profile from one", async t => {
   partyFixture();
   const shells = {t2:[{pid:70, label:"npm run dev", kind:"node", shown:"npm run dev -- --port 3000", startedAt:Date.now() - 5*60000}]};

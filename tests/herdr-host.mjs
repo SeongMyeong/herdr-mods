@@ -35,7 +35,7 @@ export const writeTextFile = async (path,text,expected) => {
 export const home = () => state.userHome ?? "/home/me";
 export const pickFolder = async () => state.pickedFolder ?? null;
 export class View {}
-const fluent = new Set("p px py pl pr h w size size_full w_full flex_1 flex_none min_h max_h min_w max_w gap items_center overflow_y_scrollbar overflow_hidden text_size text_color text_center bg font_semibold cursor_pointer hover tooltip rounded truncate border_1 border_color border_t opacity loop border_b_1 border_b_2 border_r_1 border_t_1 h_full justify_end justify_center overflow_x_scrollbar flex_wrap pt pb track_focus items_start font_family".split(" "));
+const fluent = new Set("p px py pl pr h w size size_full w_full flex_1 flex_none min_h max_h min_w max_w gap items_center overflow_y_scrollbar overflow_hidden text_size text_color text_center bg font_semibold cursor_pointer hover tooltip rounded truncate border_1 border_color border_t opacity loop border_b_1 border_b_2 border_r_1 border_t_1 h_full justify_end justify_center overflow_x_scrollbar flex_wrap pt pb track_focus items_start font_family items_end".split(" "));
 function element() {
   const value = {items:[]};
   const self = new Proxy(value,{get(target,key) {
