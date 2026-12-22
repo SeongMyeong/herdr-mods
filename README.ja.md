@@ -10,7 +10,7 @@
 
 *ルナは決済処理を確認中で、ミルはボタンの色について質問しています。ミルをクリックすると `design-kit` で返答できます。右の履歴からはノヴァのリリースノート作成を再開できます。画面例では比較のために2枚のプレビューと履歴を並べています。*
 
-[Herdr](https://github.com/herdrdev/herdr-app) 向けのコミュニティ製 Mod です。すべてを同じレイアウトで使うことも、必要な機能だけを選んで[後から追加](#update)することもできます。
+[Herdr](https://github.com/herdrdev/herdr-app) 向けのコミュニティ製 Mod と Agent Browser アドオンです。すべてを同じレイアウトで使うことも、必要な機能だけを選んで[後から追加](#update)することもできます。
 
 | 番号 | 機能 | できること |
 |:---:|---|---|
@@ -18,6 +18,9 @@
 | **2** | [File Path](#file-location) | 生成したファイルを Herdr の Files で表示、絶対パスをコピー、Finder やエクスプローラーで選択 |
 | **3** | [Run Configurations](#run-configs) | サーバーの起動方法を保存し、JDK や Node のバージョンとプロファイルを指定して実行、デバッグ |
 | **4** | [DB Browser](#db-browser) | MySQL、MariaDB、PostgreSQL、Oracle、SQLite に接続し、テーブルの閲覧と編集、SQL の実行 |
+| **5** | [Agent Diff](#agent-diff) | Agent Browser アドオン · 作業ファイルの変更行数と差分（diff） |
+| **6** | [Agent Ports](#agent-ports) | Agent Browser アドオン · エージェントのシェルが開いたポートを表示し、ブラウザーで開く |
+| **7** | [Agent Conflicts](#agent-conflicts) | Agent Browser アドオン · 複数のエージェントが同じファイルを変更すると警告 |
 | **0** | すべて | 今回の配布版に含まれる機能をすべてインストール |
 
 <a id="install"></a>
@@ -70,6 +73,7 @@ python3 install.py --features all --activate
 ```
 
 - 番号の代わりに `--features agent-browser`、`--features file-path`、`--features agent-browser,file-path` も使えます。
+- 5〜7 の[アドオン](#addons)には Agent Browser が必要です。初回は `--features agent-browser,agent-diff,agent-ports,agent-conflicts` のように一緒に選んでください。
 - `--activate` を省略すると、ファイルのインストール後にレイアウト切り替え用のコマンドが表示されます。自動化する場合は `--features` を明示してください。対話できない環境で選択を省略すると、インストール済みの機能が更新されます。初回は Agent Browser のみが入ります。
 - 現在のレイアウトが対応していない場合は `--layout main` を追加します。Agent Browser には同じ階層の Spaces と Agents ブロック、File Path には対応するターミナルヘッダーまたは Files パネルが必要です。
 - 初回に Agent Browser を含めると `agent-browser`、File Path のみの場合は `herdr-custom` というレイアウトが作られます。機能を追加しても名前は変わりません。元に戻すには Herdr で以前のレイアウトを選びます。
@@ -256,6 +260,38 @@ File Path は対応するパネルを `agent-browser-pane` または `agent-brow
 - パスワードは接続するときに尋ねます。接続に成功すると、macOS のキーチェーン、Windows アカウント用に暗号化したファイル(DPAPI)、Linux の `secret-tool` のいずれかに保存します。接続一覧のファイルには書かず、コマンドの引数としても渡しません。`secret-tool` のない Linux では、Herdr を開き直すたびに尋ねます。
 
 Oracle への接続と Windows での動作は、自動テストでのみ確認しています。実際のサーバーで動作が違う場合は Issue でお知らせください。
+
+<a id="addons"></a>
+## Agent Browser アドオン
+
+次の3つは **Agent Browser のアドオン**です。Agent Browser と一緒にインストールするか（例: `--features agent-browser,agent-diff`）、Agent Browser がすでにあればアドオンだけを追加します。アドオンは `mods/<名前>` に Python のヘルパーを入れるだけで、レイアウトや Agent Browser のファイルは変更しません。Agent Browser が30秒以内にフォルダーを見つけて画面を有効にするため、Herdr の再起動は不要です。削除するにはそのフォルダーを消してください。
+
+<a id="agent-diff"></a>
+### 🧾 Agent Diff · 作業ファイルの変更内容を見る
+
+[作業ファイルブラウザー](#file-location)で、ファイルごとに変更行数（**+12 −3**）を表示し、ファイルを選ぶと **변경 내용**（変更内容）タブに git diff を色付きで表示します。**파일 내용**（ファイル内容）タブでは従来どおりファイル自体をプレビューします。
+
+- 比較対象はそのリポジトリの `HEAD` です。コミット前の変更（ステージの有無を問わず）、新規ファイル、削除したファイルを表示します。
+- すでにコミットまたは元に戻したファイルは HEAD と差分がないこと、git リポジトリ外のファイルはその旨を表示します。
+- `git` が PATH に必要です。大きな差分は先頭 256KB のみ表示します。
+
+<a id="agent-ports"></a>
+### 🔌 Agent Ports · エージェントが開いたポートをすぐ開く
+
+エージェントが起動したシェル（`npm run dev`、`./gradlew bootRun` など）とその子プロセスが待ち受ける TCP ポートを、**:5173** のようなチップで Spaces のシェル行とエージェントカードに表示します。クリックすると既定のブラウザーで `http://localhost:5173` を開きます。
+
+- シェル一覧と一緒に5秒ごとに確認します。macOS・Linux は `lsof`（なければ `ss`）、Windows は `netstat` を使います。
+- このコンピューターで動くエージェントのみが対象です。
+
+<a id="agent-conflicts"></a>
+### ⚠️ Agent Conflicts · 同じファイルを変更したエージェントを警告
+
+複数のエージェントを同時に動かすとき、**直近12時間に2つ以上のエージェントが変更したファイル**を見つけます。
+
+- 該当エージェントのカードに **⚠ 충돌 N**（競合）、Spaces の行に **⚠ N** が付きます。ホバーするとファイルと他のエージェントが表示されます。
+- 新しい競合は1回だけ警告通知します。Herdr を開いた時点ですでにあった競合はバッジのみです。
+- 作業ファイルブラウザーでは該当ファイルに ⚠ が付き、選ぶと他のエージェント名が表示されます。
+- 15秒ごとにローカルの Claude Code・Codex のセッション記録から確認します。シェルコマンドだけで変更したファイルは数えません。
 
 <a id="troubleshooting"></a>
 ## よくある質問

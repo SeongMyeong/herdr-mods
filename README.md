@@ -10,7 +10,7 @@
 
 *Luna is checking the checkout flow. Miru needs a color choice. Click Miru to answer in `design-kit`, or resume Nova’s release notes from history. This example combines two hover cards and the history window.*
 
-Install any of these community mods for [Herdr](https://github.com/herdrdev/herdr-app), use them together in one layout, or [add more later](#update).
+Install any of these community mods and Agent Browser add-ons for [Herdr](https://github.com/herdrdev/herdr-app), use them together in one layout, or [add more later](#update).
 
 | Menu | Feature | What it does |
 |:---:|---|---|
@@ -18,6 +18,9 @@ Install any of these community mods for [Herdr](https://github.com/herdrdev/herd
 | **2** | [File Path](#file-location) | Find a generated file in Herdr Files, copy its absolute path, or reveal it in Finder or File Explorer. |
 | **3** | [Run Configurations](#run-configs) | Save how each server starts, pin a JDK or Node version and a profile, then run or debug it. |
 | **4** | [DB Browser](#db-browser) | Connect to MySQL, MariaDB, PostgreSQL, Oracle or SQLite, browse and edit tables, and run SQL. |
+| **5** | [Agent Diff](#agent-diff) | Agent Browser add-on: changed-line counts and the diff of each changed file. |
+| **6** | [Agent Ports](#agent-ports) | Agent Browser add-on: the ports an agent's shells listen on, one click to open. |
+| **7** | [Agent Conflicts](#agent-conflicts) | Agent Browser add-on: a warning when agents change the same file. |
 | **0** | Install all | Install every feature included in this version. |
 
 <a id="install"></a>
@@ -70,6 +73,7 @@ python3 install.py --features all --activate
 ```
 
 - Feature IDs also work. Use `--features agent-browser`, `--features file-path` or `--features agent-browser,file-path`.
+- [Add-ons](#addons) 5 to 7 need Agent Browser. On a first install pick them together, e.g. `--features agent-browser,agent-diff,agent-ports,agent-conflicts`.
 - Omit `--activate` to install files and print the layout switch command. For automation, specify `--features` explicitly. With no selection and no interactive terminal, the installer updates installed features or installs Agent Browser on a fresh profile.
 - If the current layout is incompatible, add `--layout main`. Agent Browser needs sibling Spaces and Agents blocks. File Path needs a compatible pane header or Files panel.
 - A first install that includes Agent Browser creates the `agent-browser` layout. Starting with File Path alone creates `herdr-custom`. Later additions keep that name. Choose your previous layout in Herdr to switch back.
@@ -256,6 +260,38 @@ Choose **DB 브라우저 열기** (Open DB Browser) in the command palette. **+ 
 - The password is asked for when you connect. After a successful connection it is kept in the macOS Keychain, in a file encrypted for your Windows account (DPAPI), or with `secret-tool` on Linux. It is never written to the connection list or passed as a command argument. On Linux without `secret-tool` you are asked again each time Herdr restarts.
 
 Oracle connections and Windows have been checked by automated tests only. Please open an issue if a real server behaves differently.
+
+<a id="addons"></a>
+## Agent Browser add-ons
+
+The next three features are **add-ons to Agent Browser**. Install them together with it (for example `--features agent-browser,agent-diff`), or add just the add-on when Agent Browser is already installed. An add-on installs only a Python helper in `mods/<name>`; it changes neither the layout nor Agent Browser's files. Agent Browser finds the folder within 30 seconds and turns on its views, so Herdr needs no restart. Delete the folder to remove it.
+
+<a id="agent-diff"></a>
+### 🧾 Agent Diff · see what changed in an agent's files
+
+In the [changed-files browser](#file-location), every file shows how many lines changed (**+12 −3**), and the **변경 내용** (Changes) tab shows the file's git diff in color. The **파일 내용** (File) tab still previews the file itself.
+
+- The diff is against the repository's `HEAD`: uncommitted changes, staged or not, new files and deleted files.
+- A file already committed or reverted says it matches HEAD; a file outside a git repository says so too.
+- `git` must be on PATH. A large diff shows its first 256 KB.
+
+<a id="agent-ports"></a>
+### 🔌 Agent Ports · open the ports an agent's shells listen on
+
+For each shell an agent started (`npm run dev`, `./gradlew bootRun`, …) and the processes under it, the listening TCP ports appear as chips such as **:5173** on the shell's row in Spaces and on the agent's card. Click one to open `http://localhost:5173` in your default browser.
+
+- Checked every 5 seconds with the shell list, using `lsof` (or `ss`) on macOS and Linux and `netstat` on Windows.
+- Only agents running on this computer.
+
+<a id="agent-conflicts"></a>
+### ⚠️ Agent Conflicts · warn when agents change the same file
+
+When several agents work at once, it finds **files that two or more agents changed within the last 12 hours**.
+
+- Their cards show **⚠ 충돌 N** (conflicts) and their Spaces rows **⚠ N**; hover to see the files and the other agents.
+- A new conflict posts one warning. Conflicts that already existed when Herdr opened only get the badges.
+- The changed-files browser marks those files with ⚠ and names the other agents when you select one.
+- Checked every 15 seconds from the local Claude Code and Codex session logs. Files changed only through shell commands are not counted.
 
 <a id="troubleshooting"></a>
 ## Troubleshooting
