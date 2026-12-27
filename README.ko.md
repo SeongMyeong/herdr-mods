@@ -275,12 +275,12 @@ Codex 연동은 현재 터미널에 보이는 경로를 사용합니다. **File 
 | 할 일 | 방법 |
 | --- | --- |
 | 구성 만들기 | **+ 추가**를 누르고 종류를 고릅니다. 셸 명령, Gradle, Maven, Java(JAR 또는 메인 클래스), Node 스크립트, npm 스크립트, 여러 구성을 한 번에 띄우는 묶음이 있습니다. |
-| 프로젝트에서 가져오기 | **감지**를 누르면 현재 Space 폴더와 바로 아래 폴더의 `package.json` 스크립트, Gradle과 Maven의 Spring Boot·Quarkus 작업을 찾아 줍니다. **추가**를 누르면 `.nvmrc`나 `.java-version`에 맞는 설치 버전이 함께 지정됩니다. |
+| 프로젝트에서 가져오기 | 포커스된 터미널이 작업 중인 프로젝트(`.idea`나 `.git`이 있는 루트까지)를 바뀔 때마다 자동으로 읽습니다. IntelliJ 실행 구성(`.idea/workspace.xml`, `.idea/runConfigurations`, `.run`의 Spring Boot·Gradle·npm)을 먼저 보여 줍니다. Spring Boot 구성은 그 모듈의 `bootRun`(Maven은 `spring-boot:run`)으로 옮기고, 메인 클래스, 프로필, VM 옵션(`JAVA_TOOL_OPTIONS`), 환경 변수, JDK를 함께 가져옵니다. 그 아래에는 `package.json` 스크립트와 빌드 파일의 Spring Boot·Quarkus 작업이 접혀 있습니다. ▶는 저장하고 바로 실행, **추가**는 저장만 하며, 둘 다 프로젝트가 요구하는 설치 버전(IntelliJ 프로젝트 SDK, `.java-version`, `.nvmrc` 등)을 지정합니다. **다시 찾기**로 다시 읽습니다. |
 | 런타임 버전 고르기 | JDK는 `JAVA_HOME`, SDKMAN, IntelliJ(`~/.jdks`), asdf, mise, Homebrew와 시스템 설치 위치에서, Node는 nvm, Volta, fnm, asdf, mise에서 찾은 목록 중에 고릅니다. 고르지 않으면 셸의 기본 버전을 씁니다. |
 | 프로필과 환경 변수 | 프로필은 Java 계열에서 `SPRING_PROFILES_ACTIVE`, Node 계열에서 `NODE_ENV`가 됩니다. 환경 변수는 `KEY=값`을 한 줄에 하나씩 적거나 `.env` 파일을 지정합니다. 둘이 겹치면 직접 적은 값을 씁니다. |
 | 실행과 디버그 | ▶는 실행, 🐞는 디버그입니다. 디버그는 JVM을 5005 포트에서 붙을 수 있게 열고 Node에는 `--inspect`를 붙입니다. 셸 구성은 따로 적어 둔 디버그 명령을 씁니다. |
 
-실행한 프로세스는 Herdr 터미널로 뜨므로 창을 닫아도 계속 돌고, 아래쪽에서 선택한 구성의 최근 출력을 볼 수 있습니다. 구성은 Herdr 앱 홈의 `run-configs.json`에 저장합니다. 이전에 `name`, `cwd`, `command`만 적어 둔 항목은 셸 구성으로 그대로 읽습니다. Python 3이 필요합니다.
+실행한 프로세스는 Herdr 터미널로 뜨므로 창을 닫아도 계속 돌고, 아래쪽에서 선택한 구성의 최근 출력을 볼 수 있습니다. 구성은 Herdr 앱 홈의 `run-configs.json`에 저장하고, 작업 폴더가 지금 프로젝트 밖에 있는 구성은 **다른 프로젝트** 아래에 접어 둡니다. 이전에 `name`, `cwd`, `command`만 적어 둔 항목은 셸 구성으로 그대로 읽습니다. Python 3이 필요합니다.
 
 <a id="db-browser"></a>
 ## DB Browser · 데이터베이스 접속과 쿼리

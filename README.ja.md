@@ -236,12 +236,12 @@ File Path は対応するパネルを `agent-browser-pane` または `agent-brow
 | やりたいこと | 操作 |
 | --- | --- |
 | 構成を作る | **+ 추가**(追加)を押して種類を選びます。シェルコマンド、Gradle、Maven、Java(JAR またはメインクラス)、Node スクリプト、npm スクリプト、複数の構成をまとめて起動するグループがあります。 |
-| プロジェクトから取り込む | **감지**(検出)を押すと、Space のフォルダとその直下のフォルダから `package.json` のスクリプトと、Gradle、Maven の Spring Boot、Quarkus タスクを探します。**추가**(追加)を押すと、`.nvmrc` や `.java-version` に合うインストール済みのバージョンも指定されます。 |
+| プロジェクトから取り込む | フォーカス中のターミナルが作業しているプロジェクト（`.idea` か `.git` のあるルートまで）を、変わるたびに自動で読み込みます。IntelliJ の実行構成（`.idea/workspace.xml`、`.idea/runConfigurations`、`.run` の Spring Boot・Gradle・npm）を先に表示します。Spring Boot の構成はそのモジュールの `bootRun`（Maven は `spring-boot:run`）になり、メインクラス、プロファイル、VM オプション（`JAVA_TOOL_OPTIONS`）、環境変数、JDK も引き継ぎます。その下には `package.json` のスクリプトとビルドファイルの Spring Boot・Quarkus タスクが折りたたまれています。▶ は保存してすぐ実行、**추가**（追加）は保存のみで、どちらもプロジェクトが求めるインストール済みバージョン（IntelliJ のプロジェクト SDK、`.java-version`、`.nvmrc` など）を指定します。**다시 찾기** で読み直します。 |
 | ランタイムのバージョンを選ぶ | JDK は `JAVA_HOME`、SDKMAN、IntelliJ(`~/.jdks`)、asdf、mise、Homebrew、システムの場所から、Node は nvm、Volta、fnm、asdf、mise から探します。選ばなければシェルの既定のバージョンを使います。 |
 | プロファイルと環境変数 | プロファイルは Java 系では `SPRING_PROFILES_ACTIVE`、Node 系では `NODE_ENV` になります。環境変数は `KEY=値` を 1 行に 1 つ書くか、`.env` ファイルを指定します。重なった場合は直接書いた値を使います。 |
 | 実行とデバッグ | ▶ は実行、🐞 はデバッグです。デバッグでは JVM をポート 5005 で待ち受けさせ、Node には `--inspect` を付けます。シェル構成では保存しておいたデバッグ用コマンドを使います。 |
 
-起動したプロセスは Herdr のターミナルなので、ウィンドウを閉じても動き続けます。下半分には選んだ構成の最近の出力が表示されます。構成は Herdr アプリホームの `run-configs.json` に保存します。`name`、`cwd`、`command` だけの古い項目はシェル構成として読み込みます。Python 3 が必要です。
+起動したプロセスは Herdr のターミナルなので、ウィンドウを閉じても動き続けます。下半分には選んだ構成の最近の出力が表示されます。構成は Herdr アプリホームの `run-configs.json` に保存します。作業フォルダが今のプロジェクトの外にある構成は **다른 프로젝트**（他のプロジェクト）の下に折りたたまれます。`name`、`cwd`、`command` だけの古い項目はシェル構成として読み込みます。Python 3 が必要です。
 
 <a id="db-browser"></a>
 ## DB Browser でデータベースに接続する

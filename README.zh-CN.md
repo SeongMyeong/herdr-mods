@@ -236,12 +236,12 @@ File Path 会将兼容的面板复制为 `agent-browser-pane` 或 `agent-browser
 | 要做的事 | 操作 |
 | --- | --- |
 | 新建配置 | 点击 **+ 추가**（添加）并选择类型：Shell 命令、Gradle、Maven、Java（JAR 或主类）、Node 脚本、npm 脚本，或者一次启动多个配置的组合。 |
-| 从项目导入 | 点击 **감지**（检测），会在 Space 的文件夹及其下一层文件夹中查找 `package.json` 的脚本，以及 Gradle 和 Maven 的 Spring Boot、Quarkus 任务。点击 **추가**（添加）时，还会选中与 `.nvmrc` 或 `.java-version` 相符的已安装版本。 |
+| 从项目导入 | 每当聚焦终端所在的项目（向上直到含 `.idea` 或 `.git` 的根目录）变化时自动读取。先列出 IntelliJ 的运行配置（`.idea/workspace.xml`、`.idea/runConfigurations`、`.run` 中的 Spring Boot、Gradle、npm）：Spring Boot 配置会变成该模块的 `bootRun`（Maven 为 `spring-boot:run`），并带上主类、Profile、VM 选项（作为 `JAVA_TOOL_OPTIONS`）、环境变量和 JDK。下面折叠的是 `package.json` 脚本和构建文件中的 Spring Boot、Quarkus 任务。▶ 保存并立即运行，**추가**（添加）只保存，两者都会选中项目要求的已安装版本（IntelliJ 项目 SDK、`.java-version`、`.nvmrc` 等）。**다시 찾기** 重新读取。 |
 | 选择运行时版本 | JDK 从 `JAVA_HOME`、SDKMAN、IntelliJ（`~/.jdks`）、asdf、mise、Homebrew 和系统安装位置查找，Node 从 nvm、Volta、fnm、asdf、mise 查找。不选择时使用 Shell 的默认版本。 |
 | 设置 Profile 和环境变量 | Profile 在 Java 类型中会成为 `SPRING_PROFILES_ACTIVE`，在 Node 类型中会成为 `NODE_ENV`。环境变量每行写一个 `KEY=值`，或者指定一个 `.env` 文件。两者重复时，以直接填写的值为准。 |
 | 运行和调试 | ▶ 是运行，🐞 是调试。调试时 JVM 会在 5005 端口等待调试器，Node 会加上 `--inspect`。Shell 配置使用你为它保存的调试命令。 |
 
-每次运行都是一个 Herdr 终端，所以关闭窗口后进程仍会继续，窗口下半部分显示所选配置的最近输出。配置保存在 Herdr 应用主目录的 `run-configs.json` 中。只有 `name`、`cwd`、`command` 的旧条目会按 Shell 配置读取。需要 Python 3。
+每次运行都是一个 Herdr 终端，所以关闭窗口后进程仍会继续，窗口下半部分显示所选配置的最近输出。配置保存在 Herdr 应用主目录的 `run-configs.json` 中，工作目录不在当前项目内的配置会折叠到 **다른 프로젝트**（其他项目）下。只有 `name`、`cwd`、`command` 的旧条目会按 Shell 配置读取。需要 Python 3。
 
 <a id="db-browser"></a>
 ## 用 DB Browser 连接数据库并查询

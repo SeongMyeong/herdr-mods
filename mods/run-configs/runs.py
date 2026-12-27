@@ -209,6 +209,15 @@ def _java_version(folder):
     found = re.search(r'^java\s*=?\s*(\d[\w.]*)', _read(Path(folder) / '.sdkmanrc', 4000), re.M)
     if not found:
         found = re.search(r'^java\s+\D*(\d[\w.]*)', _read(Path(folder) / '.tool-versions', 4000), re.M)
+    if found:
+        return found.group(1)
+    # The project SDK IntelliJ runs it with, when its name says the version (temurin-19, corretto-17.0.9, 21).
+    misc = re.search(r'project-jdk-name="[^"]*?(\d+(?:\.\d+)*)"', _read(Path(folder) / '.idea' / 'misc.xml', 64000))
+    if misc:
+        return misc.group(1)
+    # Else what the build compiles for.
+    build = _read(Path(folder) / 'build.gradle') or _read(Path(folder) / 'build.gradle.kts')
+    found = re.search(r'(?:languageVersion\s*=\s*JavaLanguageVersion\.of\(|VERSION_(?:1_)?)(\d+)', build)
     return found.group(1) if found else ''
 
 
@@ -255,12 +264,157 @@ def _detect_one(folder, label):
     return out
 
 
+# ---- IntelliJ run configurations ----
+
+def _options(node):
+    return {o.get('name'): o.get('value') or '' for o in node.findall('option') if o.get('name')}
+
+
+def _envs(node):
+    env = {}
+    for item in node.iter('env'):
+        name = item.get('name')
+        if name and re.fullmatch(r'[A-Za-z_][A-Za-z0-9_]*', name):
+            env[name] = item.get('value') or ''
+    return env
+
+
+def _idea_path(value, root):
+    return os.path.normpath(value.replace('$PROJECT_DIR$', str(root)).replace('$USER_HOME$', str(Path.home())))
+
+
+def _module_folder(module, root):
+    """The folder of an IntelliJ module such as `app.backend.api.main`: Gradle names it
+    <root project>.<subproject…>.<source set>; the subproject may sit at any depth."""
+    parts = [p for p in module.split('.') if p][:-1] if module.count('.') else [module]
+    for start in range(len(parts)):
+        folder = root.joinpath(*parts[start:])
+        if folder != root and folder.is_dir():
+            return folder
+    return root
+
+
+def _gradle_path(folder, root):
+    rel = folder.relative_to(root).parts
+    return ':' + ':'.join(rel) if rel else ''
+
+
+def _idea_config(node, root):
+    """One <configuration> as a candidate, or None for a kind this view cannot start."""
+    kind, name = node.get('type') or '', (node.get('name') or '').strip()
+    if not name or node.get('temporary') == 'true' or node.get('default') == 'true':
+        return None
+    options, env = _options(node), _envs(node)
+    common = {'name': name, 'source': 'IntelliJ'}
+    if kind == 'SpringBootApplicationConfigurationType':
+        module = node.find('module')
+        folder = _module_folder(module.get('name') if module is not None else '', root)
+        vm = options.get('VM_PARAMETERS', '').strip()
+        if vm:
+            env['JAVA_TOOL_OPTIONS'] = vm
+        jdk = options.get('ALTERNATIVE_JRE_PATH') if options.get('ALTERNATIVE_JRE_PATH_ENABLED') == 'true' else ''
+        args = options.get('PROGRAM_PARAMETERS', '').strip()
+        if (root / 'gradlew').is_file() or (root / 'build.gradle').is_file() or (root / 'build.gradle.kts').is_file():
+            out = {**common, 'type': 'gradle', 'cwd': str(root), 'target': _gradle_path(folder, root) + ':bootRun'}
+            if args:
+                out['args'] = '--args=' + shlex.quote(args)
+        elif (folder / 'pom.xml').is_file() or (root / 'pom.xml').is_file():
+            out = {**common, 'type': 'maven', 'cwd': str(folder if (folder / 'pom.xml').is_file() else root),
+                   'target': 'spring-boot:run'}
+            if args:
+                out['args'] = '-Dspring-boot.run.arguments=' + shlex.quote(args)
+        else:
+            return None
+        main_class = options.get('SPRING_BOOT_MAIN_CLASS')
+        if main_class:
+            out['mainClass'] = main_class
+        if options.get('ACTIVE_PROFILES', '').strip():
+            out['profiles'] = options['ACTIVE_PROFILES'].strip()
+    elif kind == 'GradleRunConfiguration':
+        settings = node.find('ExternalSystemSettings')
+        if settings is None:
+            return None
+        values = _options(settings)
+        tasks = [o.get('value') for o in settings.iter('option') if o.get('value') and o.get('name') is None]
+        if not tasks:
+            return None
+        cwd = _idea_path(values.get('externalProjectPath') or '$PROJECT_DIR$', root)
+        out = {**common, 'type': 'gradle', 'cwd': cwd, 'target': ' '.join(tasks)}
+        if values.get('scriptParameters', '').strip():
+            out['args'] = values['scriptParameters'].strip()
+    elif kind == 'js.build_tools.npm':
+        package = node.find('package-json')
+        scripts = [s.get('value') for s in node.iter('script') if s.get('value')]
+        command = node.find('command')
+        if package is None or not scripts or (command is not None and command.get('value') not in (None, 'run')):
+            return None
+        cwd = os.path.dirname(_idea_path(package.get('value') or '', root))
+        out = {**common, 'type': 'npm', 'cwd': cwd, 'target': scripts[0]}
+        arguments = node.find('arguments')
+        if arguments is not None and (arguments.get('value') or '').strip():
+            out['args'] = arguments.get('value').strip()
+        manager = node.find('package-manager')
+        if manager is not None and os.path.basename(manager.get('value') or '') in MANAGERS:
+            out['packageManager'] = os.path.basename(manager.get('value'))
+    else:
+        return None
+    if env:
+        out['env'] = env
+    if kind == 'SpringBootApplicationConfigurationType' and jdk:
+        out['jdk'] = _idea_path(jdk, root)
+    return out
+
+
+def intellij(folder):
+    """The run configurations IntelliJ keeps for a project: shared ones in .run and
+    .idea/runConfigurations, and the rest in .idea/workspace.xml."""
+    import xml.etree.ElementTree as ET
+    root = Path(folder)
+    files = sorted((root / '.run').glob('*.run.xml')) + sorted((root / '.idea' / 'runConfigurations').glob('*.xml'))
+    files.append(root / '.idea' / 'workspace.xml')
+    out, seen = [], set()
+    for path in files:
+        raw = _read(path, 4 * 1024 * 1024)
+        if not raw:
+            continue
+        try:
+            document = ET.fromstring(raw)
+        except ET.ParseError:
+            continue
+        holders = [c for c in document.iter('component') if c.get('name') == 'RunManager'] if path.name == 'workspace.xml' \
+            else [document]
+        for holder in holders:
+            for node in holder.iter('configuration'):
+                config = _idea_config(node, root)
+                if config and config['name'] not in seen:
+                    seen.add(config['name'])
+                    out.append(config)
+    return out
+
+
+def project_root(folder):
+    """The project a folder is in: the nearest folder up with IntelliJ's .idea, else with .git.
+    A terminal often works in a subfolder; nothing above the home folder counts."""
+    start = Path(folder).resolve()
+    home = Path.home().resolve()
+    chain = [start, *start.parents]
+    chain = [p for p in chain if p != home and (home in p.parents or home not in start.parents)]
+    for marker in ('.idea', '.git'):
+        for candidate in chain:
+            if (candidate / marker).exists():
+                return candidate
+    return start
+
+
 def detect(folder):
-    """Suggest configurations for a project folder and the projects one level below it."""
+    """Suggest configurations for a project folder: IntelliJ's own first, then what its build
+    files and those of the projects one level below it can run."""
     root = Path(folder)
     if not root.is_dir():
         raise ValueError('프로젝트 폴더를 찾을 수 없습니다: ' + str(folder))
-    found = _detect_one(root, '')
+    java = _java_version(root)
+    found = [{**c, 'javaVersion': java} if java and c['type'] in ('gradle', 'maven') else c for c in intellij(root)]
+    found += _detect_one(root, '')
     for child in _children(root)[:200]:
         if child.name.startswith('.') or child.name in SKIPPED or child.is_symlink():
             continue
@@ -327,6 +481,7 @@ def plan(config, mode='run'):
     debug = mode == 'debug'
     target, extra, runtime = text(config.get('target')), words(config.get('args')), words(config.get('runtimeArgs'))
     env, path, command = {}, [], None
+    main_class = text(config.get('mainClass'))
 
     if kind == 'shell':
         command = text(config.get('debug')) if debug and text(config.get('debug')) else text(config.get('command'))
@@ -336,9 +491,15 @@ def plan(config, mode='run'):
     elif kind == 'gradle':
         argv = [_wrapper(cwd, 'gradlew', 'gradle'), '--console=plain', *(words(target) or ['bootRun']),
                 *(['--debug-jvm'] if debug else []), *extra]
+        if main_class:
+            # bootRun has no option for it: an init script sets it from the environment.
+            argv[2:2] = ['-I', str(Path(__file__).resolve().parent / 'boot-main.gradle')]
+            env['HERDR_BOOT_MAIN'] = main_class
     elif kind == 'maven':
         goals = words(target) or ['spring-boot:run']
         argv = [_wrapper(cwd, 'mvnw', 'mvn'), *goals, *extra]
+        if main_class and any(goal.endswith('spring-boot:run') for goal in goals):
+            argv.append('-Dspring-boot.run.main-class=' + main_class)
         if debug and any(goal.endswith('spring-boot:run') for goal in goals):
             argv.append('-Dspring-boot.run.jvmArguments=' + JDWP)
         elif debug:
@@ -433,7 +594,8 @@ def main(args):
     if action == 'runtimes':
         print(compact({'jdk': jdks(), 'node': nodes()}))
     elif action == 'detect':
-        print(compact({'candidates': detect(args[0])}))
+        root = project_root(args[0]) if Path(args[0]).is_dir() else Path(args[0])
+        print(compact({'candidates': detect(str(root)), 'folder': str(root)}))
     elif action in ('plan', 'exec'):
         planned = plan(find(load(args[0]), args[1]), args[2] if len(args) > 2 else 'run')
         if action == 'plan':

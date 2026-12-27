@@ -236,12 +236,12 @@ Choose **실행 구성 열기** (Open Run Configurations) in the command palette
 | To do this | Do this |
 | --- | --- |
 | Create a configuration | Press **+ 추가** (Add) and pick a type: shell command, Gradle, Maven, Java (JAR or main class), Node script, npm script, or a compound that starts several configurations together. |
-| Import from the project | **감지** (Detect) lists `package.json` scripts and the Spring Boot and Quarkus tasks of Gradle and Maven in the Space's folder and the folders directly below it. **추가** (Add) also pins the installed version that matches `.nvmrc` or `.java-version`. |
+| Import from the project | The panel reads the project the focused terminal works in, up to its root with `.idea` or `.git`, whenever that changes. IntelliJ's own run configurations come first (Spring Boot, Gradle and npm, from `.idea/workspace.xml`, `.idea/runConfigurations` and `.run`): a Spring Boot one becomes the module's `bootRun` (or `spring-boot:run`) with its main class, profiles, VM options (as `JAVA_TOOL_OPTIONS`), environment and JDK. Below them, folded, are the `package.json` scripts and Spring Boot and Quarkus tasks the build files offer. ▶ saves one and runs it, **추가** (Add) only saves it, and either pins the installed JDK or Node version the project asks for (IntelliJ's project SDK, `.java-version`, `.nvmrc`, …). **다시 찾기** reads the project again. |
 | Pick a runtime version | JDKs come from `JAVA_HOME`, SDKMAN, IntelliJ (`~/.jdks`), asdf, mise, Homebrew and the system locations. Node versions come from nvm, Volta, fnm, asdf and mise. With nothing picked, your shell's default is used. |
 | Set profiles and environment | Profiles become `SPRING_PROFILES_ACTIVE` for Java types and `NODE_ENV` for Node types. Write environment variables as one `KEY=value` per line, or name a `.env` file. A value you typed wins over the file. |
 | Run or debug | ▶ runs and 🐞 debugs. Debug opens the JVM for a debugger on port 5005 and adds `--inspect` for Node. A shell configuration uses the debug command you saved for it. |
 
-Each run is a Herdr terminal, so it keeps going after you close the window, and the lower half shows the recent output of the selected configuration. Configurations are saved in `run-configs.json` in the Herdr app home. Older entries with only `name`, `cwd` and `command` are read as shell configurations. Python 3 is required.
+Each run is a Herdr terminal, so it keeps going after you close the window, and the lower half shows the recent output of the selected configuration. Configurations are saved in `run-configs.json` in the Herdr app home; those whose folder is outside the open project fold under **다른 프로젝트** (other projects). Older entries with only `name`, `cwd` and `command` are read as shell configurations. Python 3 is required.
 
 <a id="db-browser"></a>
 ## DB Browser · Connect and query

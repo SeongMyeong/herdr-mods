@@ -4,9 +4,13 @@
 //
 // A run is a herdr-core terminal labelled herdr.kind=run, herdr.name=<name>, herdr.space=<space>,
 // herdr.mode=run|debug: the same labels the older run-panel mod used, so both list the same runs.
+//
+// The open project comes first: when the focused terminal moves to another folder, runs.py finds
+// its project's root, reads the run configurations IntelliJ keeps there and what its build files
+// can run, and saved configurations for other folders fold away under "다른 프로젝트".
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, InputState, Input, TextareaState, Textarea } from "gpui-base";
-import { appHome, checking, closeOverlay, exec, hc, home, layout, pickFolder, props, readTextFile, run, spaces, theme, writeTextFile } from "herdr";
+import { appHome, checking, closeOverlay, exec, hc, home, layout, panes, pickFolder, props, readTextFile, run, spaces, theme, writeTextFile } from "herdr";
 import { FIELDS, MANAGERS, RUNTIME, TYPES, canDebug, fromCandidate, fromForm, members, parseConfigs, remove, serialize,
   summary, toForm, typeLabel, typeOf, upsert } from "./model.js";
 
@@ -19,6 +23,15 @@ const helper = () => appHome() + "/mods/" + MOD + "/runs.py";
 const configFile = () => appHome() + "/run-configs.json";
 const expand = path => (path === "~" || /^~[\\/]/.test(path) ? home() + path.slice(1) : path);
 const quiet = promise => promise.catch(error => ({ code: -1, stdout: "", stderr: String(error?.message ?? error) }));
+// Folders compare without a trailing separator, and on Windows without case or separator style.
+const folderKey = path => {
+  const plain = String(path ?? "").replace(/[\\/]+$/, "");
+  return windows() ? plain.replace(/\\/g, "/").toLowerCase() : plain;
+};
+// A detected candidate that a saved configuration already covers.
+const covers = (config, candidate) => typeOf(config) === candidate.type && folderKey(expand(config.cwd ?? "")) === folderKey(candidate.cwd)
+  && (config.target ?? "") === (candidate.target ?? "") && (config.mainClass ?? "") === (candidate.mainClass ?? "")
+  && (candidate.source !== "IntelliJ" || (config.profiles ?? "") === (candidate.profiles ?? ""));
 
 export default class RunConfigs extends View {
   init(_args, cx) {
@@ -34,13 +47,47 @@ export default class RunConfigs extends View {
     this.form = null;         // { type, values, inputs, runtime, packageManager, original, error, armed }
     this.runtimes = null;     // { jdk: [...], node: [...] } once asked for
     this.found = null;        // detected candidates, or { busy } / { error }
+    this.detectedFor = null;  // the project folder `found` belongs to
+    this.showBuild = false;   // build-file candidates, folded when IntelliJ has its own
+    this.showOthers = false;  // saved configurations for other folders
     if (checking()) return;
-    cx.spawn(async cx => { await this.refreshAll(); cx.notify(); });
-    cx.timer.every(3000, async cx => { if (!this.form) await this.loadConfigs(); await this.refreshList(); this.redrawIfChanged(cx); });
+    cx.spawn(async cx => { await this.refreshAll(); this.watchProject(cx); cx.notify(); });
+    cx.timer.every(3000, async cx => {
+      if (!this.form) await this.loadConfigs();
+      await this.refreshList();
+      this.watchProject(cx);
+      this.redrawIfChanged(cx);
+    });
     cx.timer.every(1500, async cx => { await this.refreshLog(); this.redrawIfChanged(cx); });
   }
 
   space() { return spaces().find(s => s.active) ?? null; }
+
+  // Where to look for the project: the focused terminal's folder, else where the Space starts
+  // terminals (which may be some other repository). runs.py walks up to the project's root.
+  folder() {
+    const pane = (panes() ?? []).find(p => p.focused && p.cwd);
+    return pane?.cwd || this.space()?.folder || "";
+  }
+
+  // The project's root as runs.py found it, once it has looked.
+  project() { return this.found?.root || this.folder(); }
+
+  // Whether a saved configuration belongs to the open project (all do without one).
+  inProject(config) {
+    if (typeOf(config) === "compound") return members(config, this.configs).some(m => this.inProject(m));
+    const folder = folderKey(this.project());
+    if (!folder) return true;
+    const cwd = folderKey(expand(config.cwd ?? ""));
+    return cwd === folder || cwd.startsWith(folder + "/");
+  }
+
+  // Reads the project again when the open Space's folder changes.
+  watchProject(cx) {
+    const folder = this.folder();
+    if (!folder || folder === this.detectedFor || this.found?.busy) return;
+    this.detect(cx, true);
+  }
 
   redrawIfChanged(cx) {
     const sig = JSON.stringify([this.configs, this.runs, this.selected, this.log, this.error, this.configError]);
@@ -239,29 +286,37 @@ export default class RunConfigs extends View {
 
   // ---- detection ----
 
-  detect(cx) {
-    const folder = this.space()?.folder;
-    this.form = null;
-    if (!folder) { this.found = { error: "이 Space에는 프로젝트 폴더가 없습니다." }; return cx.notify(); }
-    this.found = { busy: true };
+  // `auto`: the project changed, so keep an open form and stay quiet about a Space without a folder.
+  detect(cx, auto = false) {
+    const folder = this.folder();
+    if (!auto) this.form = null;
+    this.detectedFor = folder;
+    this.showBuild = false;
+    if (!folder) { this.found = auto ? null : { error: "이 Space에는 프로젝트 폴더가 없습니다." }; return cx.notify(); }
+    this.found = { busy: true, root: this.found?.root ?? null };
     cx.notify();
     cx.spawn(async cx => {
       try {
         if (!this.runtimes || this.runtimes.busy) this.runtimes = await this.helper(["runtimes"]).catch(() => ({ jdk: [], node: [] }));
-        this.found = { list: (await this.helper(["detect", folder])).candidates, folder };
-      } catch (error) { this.found = { error: error.message }; }
+        const answer = await this.helper(["detect", folder]);
+        const list = answer.candidates;
+        if (this.detectedFor === folder) this.found = { list: Array.isArray(list) ? list : [], folder, root: answer.folder || folder };
+      } catch (error) { if (this.detectedFor === folder) this.found = { error: error.message }; }
       cx.notify();
     });
   }
 
-  addCandidate(candidate, cx) {
+  // Saves a candidate, and with `mode` starts it too: a run needs a saved configuration to read.
+  addCandidate(candidate, cx, mode = null) {
     return cx.spawn(async cx => {
+      let config = null;
       try {
         await this.loadConfigs();
-        await this.saveConfigs([...this.configs, fromCandidate(candidate, this.configs, this.runtimes ?? {})]);
-        this.found.list = this.found.list.filter(c => c !== candidate);
-      } catch (error) { this.error = error?.message ?? String(error); }
+        config = fromCandidate(candidate, this.configs, this.runtimes ?? {});
+        await this.saveConfigs([...this.configs, config]);   // and the list hides it: a saved one covers it
+      } catch (error) { this.error = error?.message ?? String(error); config = null; }
       cx.notify();
+      if (config && mode) this.start(config, mode, cx);
     });
   }
 
@@ -295,21 +350,33 @@ export default class RunConfigs extends View {
     const selected = this.runs.find(r => r.address === this.selected);
     const named = new Set(this.configs.map(c => c.name));
     const others = this.runs.filter(r => !named.has(r.name));
+    const mine = [], elsewhere = [];
+    this.configs.forEach((c, i) => (this.inProject(c) ? mine : elsewhere).push([c, i]));
+    const fresh = Array.isArray(this.found?.list) ? this.found.list.filter(c => !this.configs.some(saved => covers(saved, c))).length : 0;
     return v_flex().size_full().min_h(0).bg(overlay ? t.popover : t.background).text_color(t.foreground).text_size(12.5).children([
       h_flex().h(32).flex_none().px(10).gap(4).items_center().border_b_1().border_color(t.border).children([
         div().font_semibold().child("실행 구성"),
         div().flex_1().min_w(0).truncate().px(6).text_size(11).text_color(t.dim).child(this.space()?.name ?? "Space 없음"),
         overlay && this.docked() ? button(t, "run-dock", "패널에 고정", () => this.dock(), "옆 패널에 계속 열어 둡니다") : null,
-        button(t, "run-detect", "감지", cx => this.detect(cx), "이 Space의 프로젝트에서 실행 구성을 찾습니다"),
+        button(t, "run-detect", "다시 찾기", cx => this.detect(cx), "이 Space의 프로젝트에서 IntelliJ 실행 구성과 빌드 파일을 다시 읽습니다"),
         button(t, "run-add", this.form ? "닫기" : "+ 추가", cx => (this.form ? this.closeForm(cx) : this.openForm(null, cx))),
         overlay ? button(t, "run-close", "×", () => closeOverlay(overlay)) : null,
       ].filter(Boolean)),
       this.error || this.configError ? div().px(10).py(5).text_size(11.5).text_color(t.blocked).child(this.error ?? this.configError) : null,
       this.form ? this.drawForm(t) : null,
-      this.found ? this.drawFound(t) : null,
-      this.form ? null : div().id("run-list").flex_none().max_h(300).overflow_y_scrollbar().children(this.configs.map((c, i) => this.drawConfig(t, c, i))),
-      !this.configs.length && !this.configError && !this.form && !this.found
-        ? div().px(10).py(8).text_color(t.dim).child("실행 구성이 없습니다. 감지로 프로젝트에서 찾거나 + 추가로 직접 만드세요.")
+      this.form ? null : div().id("run-list").flex_none().max_h(300).overflow_y_scrollbar().children(mine.map(([c, i]) => this.drawConfig(t, c, i))),
+      this.found && !this.form ? this.drawFound(t) : null,
+      !mine.length && !fresh && !this.found?.busy && !this.configError && !this.form
+        ? div().px(10).py(8).text_color(t.dim).child("이 프로젝트의 실행 구성이 없습니다. + 추가로 직접 만드세요.")
+        : null,
+      elsewhere.length && !this.form
+        ? div().id("run-elsewhere").px(10).pt(8).pb(2).text_size(11).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground))
+            .tooltip("작업 폴더가 이 Space의 프로젝트 밖에 있는 구성")
+            .on_click((_e, cx) => { this.showOthers = !this.showOthers; cx.notify(); })
+            .child(`${this.showOthers ? "▾" : "▸"} 다른 프로젝트 ${elsewhere.length}`)
+        : null,
+      elsewhere.length && this.showOthers && !this.form
+        ? v_flex().flex_none().max_h(200).id("run-elsewhere-list").overflow_y_scrollbar().children(elsewhere.map(([c, i]) => this.drawConfig(t, c, i)))
         : null,
       others.length && !this.form ? div().px(10).pt(8).pb(2).text_size(11).text_color(t.dim).child("그 밖의 실행") : null,
       this.form ? null : v_flex().flex_none().children(others.map(r => this.drawOther(t, r))),
@@ -432,22 +499,50 @@ export default class RunConfigs extends View {
   drawFound(t) {
     const found = this.found;
     const head = h_flex().px(10).pt(6).pb(2).gap(6).items_center().children([
-      div().flex_1().text_size(11).text_color(t.dim).child("프로젝트에서 찾은 구성"),
+      div().flex_1().min_w(0).truncate().text_size(11).text_color(t.dim)
+        .child("이 프로젝트에서 찾은 구성" + (found.root ? "  ·  " + found.root.split(/[\\/]/).filter(Boolean).pop() : "")),
       button(t, "run-found-close", "닫기", cx => { this.found = null; cx.notify(); }, null, t.dim),
     ]);
     let body;
     if (found.busy) body = [div().px(10).py(4).text_color(t.dim).child("찾는 중…")];
     else if (found.error) body = [div().px(10).py(4).text_color(t.blocked).child(found.error)];
-    else if (!found.list.length) body = [div().px(10).py(4).text_color(t.dim).child("package.json 스크립트나 Spring Boot·Quarkus 빌드 파일을 찾지 못했습니다.")];
-    else body = found.list.map((c, i) => h_flex().id(`run-found-${i}`).px(10).py(3).gap(6).items_center().hover(s => s.bg(t.hover)).children([
+    else {
+      // Indexes stay those of found.list, so a row keeps its id while others are saved.
+      const rows = found.list.map((c, i) => [c, i]).filter(([c]) => !this.configs.some(saved => covers(saved, c)));
+      const idea = rows.filter(([c]) => c.source === "IntelliJ"), build = rows.filter(([c]) => c.source !== "IntelliJ");
+      const open = !idea.length || this.showBuild;
+      body = [
+        ...idea.map(([c, i]) => this.drawCandidate(t, c, i)),
+        idea.length && build.length
+          ? div().id("run-found-more").px(10).pt(4).pb(2).text_size(11).text_color(t.dim).cursor_pointer().hover(s => s.text_color(t.foreground))
+              .on_click((_e, cx) => { this.showBuild = !this.showBuild; cx.notify(); })
+              .child(`${open ? "▾" : "▸"} 빌드 파일에서 찾은 구성 ${build.length}`)
+          : null,
+        ...(open ? build.map(([c, i]) => this.drawCandidate(t, c, i)) : []),
+      ].filter(Boolean);
+      if (!rows.length) {
+        body = [div().px(10).py(4).text_color(t.dim).child(found.list.length ? "찾은 구성은 모두 저장되어 있습니다."
+          : "IntelliJ 실행 구성, package.json 스크립트, Spring Boot·Quarkus 빌드 파일을 찾지 못했습니다.")];
+      }
+    }
+    return v_flex().flex_none().max_h(300).border_t_1().border_b_1().border_color(t.border)
+      .children([head, div().id("run-found").min_h(0).overflow_y_scrollbar().pb(4).children(body)]);
+  }
+
+  drawCandidate(t, c, i) {
+    const detail = [summary(c, {}), c.javaVersion && "Java " + c.javaVersion, c.nodeVersion && "Node " + c.nodeVersion,
+      c.profilesAvailable?.length && "프로필 " + c.profilesAvailable.join(", ")].filter(Boolean).join("  ·  ");
+    return h_flex().id(`run-found-${i}`).px(10).py(3).gap(6).items_center().hover(s => s.bg(t.hover)).children([
       v_flex().flex_1().min_w(0).children([
-        div().truncate().child(c.name),
-        div().truncate().text_size(11).text_color(t.dim).child([typeLabel(c), c.packageManager, c.nodeVersion && "Node " + c.nodeVersion,
-          c.javaVersion && "Java " + c.javaVersion, c.profilesAvailable?.length && "프로필 " + c.profilesAvailable.join(", ")].filter(Boolean).join("  ·  ")),
+        h_flex().gap(6).items_center().children([
+          div().min_w(0).truncate().child(c.name),
+          div().flex_none().text_size(10).text_color(c.source === "IntelliJ" ? t.accent : t.dim).child(c.source ?? typeLabel(c)),
+        ]),
+        div().truncate().text_size(11).text_color(t.dim).child(detail),
       ]),
-      button(t, `run-found-add-${i}`, "추가", cx => this.addCandidate(c, cx)),
-    ]));
-    return v_flex().flex_none().max_h(260).border_b_1().border_color(t.border).children([head, div().id("run-found").min_h(0).overflow_y_scrollbar().pb(4).children(body)]);
+      button(t, `run-found-run-${i}`, "▶", cx => this.addCandidate(c, cx, "run"), "저장하고 실행"),
+      button(t, `run-found-add-${i}`, "추가", cx => this.addCandidate(c, cx), "실행 구성에 저장"),
+    ]);
   }
 }
 

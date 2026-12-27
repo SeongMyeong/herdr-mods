@@ -163,7 +163,7 @@ async function runView(mode = {}) {
 const saved = () => JSON.parse(state.files[CONFIG_FILE]);
 
 test("run panel starts a configuration through runs.py with the labels both run panels read", async () => {
-  runFixture([{ name: "web", cwd: "~/web", command: "pnpm run dev", debug: "pnpm run debug" }, { name: "api", type: "gradle", cwd: "/work/api", target: "bootRun" }],
+  runFixture([{ name: "web", cwd: "/work/shop/web", command: "pnpm run dev", debug: "pnpm run debug" }, { name: "api", type: "gradle", cwd: "/work/shop", target: "bootRun" }],
     [["t1", "api", "debug"], ["t2", "other-space-run", "run", "live", "Elsewhere"], ["t3", "ad-hoc"]]);
   const view = await runView();
   assert.ok(shows(view, "디버그 중") && shows(view, "gradle bootRun") && shows(view, "ad-hoc") && !shows(view, "other-space-run"));
@@ -172,7 +172,7 @@ test("run panel starts a configuration through runs.py with the labels both run 
 
   await click(view, "run-debug-0");
   const started = state.calls.filter(([c, a]) => c === "hc" && a[0] === "run").at(-1)[1];
-  assert.deepEqual(started, ["run", "--bg", "--outlive-parent", "--cwd", "/home/me/web", "--label", "herdr.kind=run", "--label", "herdr.name=web",
+  assert.deepEqual(started, ["run", "--bg", "--outlive-parent", "--cwd", "/work/shop/web", "--label", "herdr.kind=run", "--label", "herdr.name=web",
     "--label", "herdr.space=Shop", "--label", "herdr.mode=debug", "--", "python3", "/fixture/herdr/mods/run-configs/runs.py", "exec", CONFIG_FILE, "web", "debug"]);
   assert.ok(part(view, "run-stop-0"));
   await click(view, "run-stop-0");
@@ -182,7 +182,7 @@ test("run panel starts a configuration through runs.py with the labels both run 
 });
 
 test("a compound starts only the members that are not running and stops them together", async () => {
-  runFixture([{ name: "api", type: "gradle", cwd: "/a" }, { name: "web", cwd: "/w", command: "x" }, { name: "all", type: "compound", configs: ["api", "web", "gone"] }], [["t1", "api"]]);
+  runFixture([{ name: "api", type: "gradle", cwd: "/work/shop/a" }, { name: "web", cwd: "/work/shop/w", command: "x" }, { name: "all", type: "compound", configs: ["api", "web", "gone"] }], [["t1", "api"]]);
   const view = await runView();
   assert.ok(shows(view, "1/2 실행 중") && !part(view, "run-debug-2"));
   await click(view, "run-start-2");
@@ -249,14 +249,62 @@ test("detection lists the project's candidates and adds one with its runtime pin
       { name: "api:bootRun", type: "gradle", cwd: "/work/shop/api", target: "bootRun", profilesAvailable: ["local"] }] }) };
   };
   const view = await runView();
-  await click(view, "run-detect");
-  assert.ok(shows(view, "web:dev") && shows(view, "Node 20.11.0") && shows(view, "프로필 local"));
+  assert.ok(shows(view, "web:dev") && shows(view, "Node 20.11.0") && shows(view, "프로필 local"), "opening the panel reads the project");
   await click(view, "run-found-add-0");
   assert.deepEqual(saved(), [{ name: "web:dev", type: "npm", cwd: "/work/shop/web", target: "dev", packageManager: "pnpm", node: "/n20" }]);
-  assert.equal(view.found.list.length, 1);
+  assert.ok(!part(view, "run-found-0") && part(view, "run-found-1"), "a saved candidate leaves the list");
   state.exec = () => ({ code: 1, stdout: "", stderr: "프로젝트 폴더를 찾을 수 없습니다" });
   await click(view, "run-detect");
   assert.ok(shows(view, "프로젝트 폴더를 찾을 수 없습니다"));
+});
+
+test("the open project's IntelliJ configurations come first, run in one click, and other folders fold away", async () => {
+  runFixture([{ name: "backend", cwd: "/Users/me/projects/my-backend", command: "./gradlew bootRun" },
+    { name: "shop-web", cwd: "/work/shop/web", command: "pnpm dev" }]);
+  const idea = { name: "App(local)", source: "IntelliJ", type: "gradle", cwd: "/work/shop", target: ":app:bootRun",
+    mainClass: "shop.App", profiles: "local,oracle", env: { JAVA_TOOL_OPTIONS: "-DSERVER_IP=1" }, javaVersion: "19" };
+  let asked = 0;
+  state.exec = (cmd, args) => {
+    if (args[1] === "runtimes") return { code: 0, stdout: JSON.stringify({ jdk: [{ version: "21.0.5", path: "/jdk/21", source: "system" },
+      { version: "19.0.2", path: "/jdk/19", source: "user" }], node: [] }) };
+    asked++;
+    return { code: 0, stdout: JSON.stringify({ candidates: [idea, { name: "bootRun", type: "gradle", cwd: "/work/shop", target: "bootRun" }] }) };
+  };
+  const view = await runView();
+  assert.ok(shows(view, "shop-web") && !shows(view, "backend"), "a saved configuration for another folder folds away");
+  assert.ok(shows(view, "다른 프로젝트 1"));
+  await click(view, "run-elsewhere");
+  assert.ok(shows(view, "backend"));
+  assert.ok(shows(view, "App(local)") && shows(view, "IntelliJ") && shows(view, "Java 19"));
+  assert.ok(!part(view, "run-found-1"), "build-file candidates fold under IntelliJ's own");
+  await click(view, "run-found-more");
+  assert.ok(part(view, "run-found-1"));
+  await click(view, "run-found-run-0");
+  const added = saved().at(-1);
+  assert.deepEqual(added, { name: "App(local)", type: "gradle", cwd: "/work/shop", target: ":app:bootRun", mainClass: "shop.App",
+    profiles: "local,oracle", env: { JAVA_TOOL_OPTIONS: "-DSERVER_IP=1" }, jdk: "/jdk/19" }, "the project's JDK is pinned");
+  const run = state.calls.filter(([c, a]) => c === "hc" && a[0] === "run").at(-1)[1];
+  assert.deepEqual(run.slice(-3), [CONFIG_FILE, "App(local)", "run"], "and it starts");
+  assert.ok(!part(view, "run-found-0"), "a saved candidate leaves the list");
+  // The project is where the focused terminal works, at the root runs.py reports.
+  state.exec = (cmd, args) => (args[1] === "runtimes" ? { code: 0, stdout: '{"jdk":[],"node":[]}' }
+    : (asked++, { code: 0, stdout: JSON.stringify({ candidates: [], folder: args[2].startsWith("/work/shop") ? "/work/shop" : args[2] }) }));
+  state.panes = [{ pane: "p1", focused: true, cwd: "/work/shop/web/src" }];
+  view.watchProject(cx);
+  await flush();
+  assert.deepEqual(state.calls.filter(([c]) => c === "python3").at(-1)[1].slice(1), ["detect", "/work/shop/web/src"]);
+  assert.ok(shows(view, "shop-web") && shows(view, "App(local)"), "saved ones under the root stay");
+  state.panes = [];
+  asked = 1;
+  view.detectedFor = "/work/shop";
+
+  await view.watchProject(cx);
+  assert.equal(asked, 1);
+  state.spaces[0].folder = "/work/other";
+  view.watchProject(cx);
+  await flush();
+  assert.equal(asked, 2);
+  assert.ok(shows(view, "다른 프로젝트 3"), "the list follows the open project: all three saved ones are elsewhere now");
 });
 
 test("an overlay copy can hand over to the copy docked in the side panel", async () => {

@@ -22,9 +22,9 @@ const TAIL = [["env", "환경 변수 (한 줄에 KEY=VALUE)", "PORT=8080"], ["en
 export const FIELDS = {
   shell: [...COMMON, ["command", "실행 명령", "예: pnpm run dev"], ["debug", "디버그 명령 (선택)", "예: NODE_OPTIONS=--inspect pnpm run dev"], ...TAIL],
   gradle: [...COMMON, ["target", "태스크", "bootRun"], ["args", "추가 인수 (선택)", "예: --args='--server.port=9090'"],
-    ["profiles", "Spring 프로필 (선택)", "예: local,dev"], ...TAIL],
+    ["profiles", "Spring 프로필 (선택)", "예: local,dev"], ["mainClass", "메인 클래스 (선택, bootRun)", "예: com.example.App"], ...TAIL],
   maven: [...COMMON, ["target", "골", "spring-boot:run"], ["args", "추가 인수 (선택)", "예: -DskipTests"],
-    ["profiles", "Spring 프로필 (선택)", "예: local"], ...TAIL],
+    ["profiles", "Spring 프로필 (선택)", "예: local"], ["mainClass", "메인 클래스 (선택, spring-boot:run)", "예: com.example.App"], ...TAIL],
   java: [...COMMON, ["target", "JAR 파일 또는 메인 클래스", "예: build/libs/app.jar"], ["classpath", "클래스패스 (메인 클래스일 때)", "예: build/classes/java/main"],
     ["runtimeArgs", "JVM 옵션 (선택)", "예: -Xmx1g"], ["args", "프로그램 인수 (선택)", ""], ["profiles", "Spring 프로필 (선택)", "예: local"], ...TAIL],
   node: [...COMMON, ["target", "스크립트 파일", "예: server.js"], ["runtimeArgs", "Node 옵션 (선택)", "예: --max-old-space-size=4096"],
@@ -140,7 +140,7 @@ export function freeName(name, configs) {
 
 // A detected candidate as a configuration, pinning the runtime its project asks for when one is installed.
 export function fromCandidate(candidate, configs, runtimes = {}) {
-  const { profilesAvailable, nodeVersion, javaVersion, ...config } = candidate;
+  const { profilesAvailable, nodeVersion, javaVersion, source, ...config } = candidate;
   config.name = freeName(candidate.name, configs);
   const wanted = RUNTIME[config.type] === "jdk" ? javaVersion : nodeVersion;
   const kind = RUNTIME[config.type];
@@ -150,6 +150,6 @@ export function fromCandidate(candidate, configs, runtimes = {}) {
     const match = list.find(r => r.version === wanted) ?? list.find(r => r.version.split(".")[0] === major);
     if (match) config[kind] = match.path;
   }
-  if (profilesAvailable?.includes("local")) config.profiles = "local";
+  if (!config.profiles && profilesAvailable?.includes("local")) config.profiles = "local";
   return config;
 }

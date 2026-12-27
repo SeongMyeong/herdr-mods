@@ -56,7 +56,7 @@ class InstallTests(unittest.TestCase):
         shutil.copyfile(REPO / "install.py", self.script)
         for file in ("bridge.py", "mod.json", "main.js", "model.js", "codex_adapter.py", "claude_adapter.py", "reply_state.py"):
             (self.source / file).write_text("{}" if file == "mod.json" else "v1\n")
-        for mod, names in {"run-configs": ("mod.json", "main.js", "model.js", "runs.py"),
+        for mod, names in {"run-configs": ("mod.json", "main.js", "model.js", "runs.py", "boot-main.gradle"),
                            "db-browser": ("mod.json", "main.js", "engine.js", "sql.js", "db.py"),
                            "agent-ports": ("ports.py",), "agent-conflicts": ("conflicts.py",),
                            "top-nav": ("top-nav.js", "run.svg")}.items():
