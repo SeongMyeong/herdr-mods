@@ -2,8 +2,10 @@
 // the output of the selected run, and a form that pins a JDK or Node version, Spring profiles and
 // environment variables. `runs.py` finds runtimes, suggests configurations and starts one.
 //
-// A run is a herdr-core terminal labelled herdr.kind=run, herdr.name=<name>, herdr.space=<space>,
-// herdr.mode=run|debug: the same labels the older run-panel mod used, so both list the same runs.
+// A run is a herdr-core terminal labelled herdr.kind=run, herdr.name=<name>, herdr.run.space=<space>,
+// herdr.mode=run|debug. Its parent is a terminal of that Space, so the Spaces list shows it there.
+// Not herdr.space: Herdr reads that as a Space id and would open a new Space for the run.
+// Runs the older run-panel mod started still carry herdr.space=<name>, and are listed too.
 //
 // The open project comes first: when the focused terminal moves to another folder, runs.py finds
 // its project's root, reads the run configurations IntelliJ keeps there and what its build files
@@ -70,6 +72,14 @@ export default class RunConfigs extends View {
     return pane?.cwd || this.space()?.folder || "";
   }
 
+  // The terminal a run hangs under, so the Spaces list shows it in this Space: the focused
+  // terminal, else the first terminal of the Space's tabs. Null when the Space has none.
+  parent() {
+    const tabs = new Set((this.space()?.tabs ?? []).map(t => t.id));
+    const own = (panes() ?? []).filter(p => p.terminal && (!tabs.size || tabs.has(p.tab)));
+    return (own.find(p => p.focused) ?? own[0])?.terminal ?? null;
+  }
+
   // The project's root as runs.py found it, once it has looked.
   project() { return this.found?.root || this.folder(); }
 
@@ -130,7 +140,7 @@ export default class RunConfigs extends View {
         const g = await quiet(hc(["get", "--json", t.address]));
         let labels = {};
         try { const data = JSON.parse(g.stdout); labels = (data.terminal ?? data).labels ?? {}; } catch { /* no labels */ }
-        this.meta[t.address] = { name: labels["herdr.name"] ?? t.address, mode: labels["herdr.mode"] ?? "run", space: labels["herdr.space"] ?? null };
+        this.meta[t.address] = { name: labels["herdr.name"] ?? t.address, mode: labels["herdr.mode"] ?? "run", space: labels["herdr.run.space"] ?? labels["herdr.space"] ?? null };
       }
       const m = this.meta[t.address];
       if (space && (m.space === space || (t.where ?? "").startsWith(`${space} /`))) runs.push({ address: t.address, name: m.name, mode: m.mode, state: t.state });
@@ -166,8 +176,10 @@ export default class RunConfigs extends View {
       for (const item of list) {
         if (this.liveRun(item.name)) { if (list.length === 1) this.error = `${item.name}은(는) 이미 실행 중입니다.`; continue; }
         const how = mode === "debug" && canDebug(item) ? "debug" : "run";
-        const r = await quiet(hc(["run", "--bg", "--outlive-parent", "--cwd", expand(item.cwd ?? ""),
-          "--label", "herdr.kind=run", "--label", "herdr.name=" + item.name, "--label", "herdr.space=" + (this.space()?.name ?? ""),
+        // Under the Space's terminal, but it never types notes there and outlives it.
+        const parent = this.parent();
+        const r = await quiet(hc(["run", "--bg", "--outlive-parent", ...(parent ? ["--parent", parent, "--no-notify"] : []), "--cwd", expand(item.cwd ?? ""),
+          "--label", "herdr.kind=run", "--label", "herdr.name=" + item.name, "--label", "herdr.run.space=" + (this.space()?.name ?? ""),
           "--label", "herdr.mode=" + how, "--", python(), helper(), "exec", configFile(), item.name, how]));
         if (r.code !== 0) this.error = `${item.name}: ${(r.stderr || r.stdout || "시작하지 못했습니다.").trim()}`;
       }

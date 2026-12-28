@@ -241,7 +241,7 @@ File Path 会将兼容的面板复制为 `agent-browser-pane` 或 `agent-browser
 | 设置 Profile 和环境变量 | Profile 在 Java 类型中会成为 `SPRING_PROFILES_ACTIVE`，在 Node 类型中会成为 `NODE_ENV`。环境变量每行写一个 `KEY=值`，或者指定一个 `.env` 文件。两者重复时，以直接填写的值为准。 |
 | 运行和调试 | ▶ 是运行，🐞 是调试。调试时 JVM 会在 5005 端口等待调试器，Node 会加上 `--inspect`。Shell 配置使用你为它保存的调试命令。 |
 
-每次运行都是一个 Herdr 终端，所以关闭窗口后进程仍会继续，窗口下半部分显示所选配置的最近输出。配置保存在 Herdr 应用主目录的 `run-configs.json` 中，工作目录不在当前项目内的配置会折叠到 **다른 프로젝트**（其他项目）下。只有 `name`、`cwd`、`command` 的旧条目会按 Shell 配置读取。需要 Python 3。
+每次运行都是一个 Herdr 终端，所以关闭窗口后进程仍会继续，并在 Spaces 列表中显示在启动它的 Space 里当前选中的终端下方；窗口下半部分显示所选配置的最近输出。配置保存在 Herdr 应用主目录的 `run-configs.json` 中，工作目录不在当前项目内的配置会折叠到 **다른 프로젝트**（其他项目）下。只有 `name`、`cwd`、`command` 的旧条目会按 Shell 配置读取。需要 Python 3。
 
 <a id="db-browser"></a>
 ## 用 DB Browser 连接数据库并查询
