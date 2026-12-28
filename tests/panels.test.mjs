@@ -262,7 +262,7 @@ test("the open project's IntelliJ configurations come first, run in one click, a
   runFixture([{ name: "backend", cwd: "/Users/me/projects/my-backend", command: "./gradlew bootRun" },
     { name: "shop-web", cwd: "/work/shop/web", command: "pnpm dev" }]);
   const idea = { name: "App(local)", source: "IntelliJ", type: "gradle", cwd: "/work/shop", target: ":app:bootRun",
-    mainClass: "shop.App", profiles: "local,oracle", env: { JAVA_TOOL_OPTIONS: "-DSERVER_IP=1" }, javaVersion: "19" };
+    mainClass: "shop.App", profiles: "local,dev", env: { JAVA_TOOL_OPTIONS: "-Dapp.region=test" }, javaVersion: "19" };
   let asked = 0;
   state.exec = (cmd, args) => {
     if (args[1] === "runtimes") return { code: 0, stdout: JSON.stringify({ jdk: [{ version: "21.0.5", path: "/jdk/21", source: "system" },
@@ -282,7 +282,7 @@ test("the open project's IntelliJ configurations come first, run in one click, a
   await click(view, "run-found-run-0");
   const added = saved().at(-1);
   assert.deepEqual(added, { name: "App(local)", type: "gradle", cwd: "/work/shop", target: ":app:bootRun", mainClass: "shop.App",
-    profiles: "local,oracle", env: { JAVA_TOOL_OPTIONS: "-DSERVER_IP=1" }, jdk: "/jdk/19" }, "the project's JDK is pinned");
+    profiles: "local,dev", env: { JAVA_TOOL_OPTIONS: "-Dapp.region=test" }, jdk: "/jdk/19" }, "the project's JDK is pinned");
   const run = state.calls.filter(([c, a]) => c === "hc" && a[0] === "run").at(-1)[1];
   assert.deepEqual(run.slice(-3), [CONFIG_FILE, "App(local)", "run"], "and it starts");
   assert.ok(!part(view, "run-found-0"), "a saved candidate leaves the list");

@@ -82,9 +82,9 @@ class RunConfigTests(unittest.TestCase):
   <component name="RunManager" selected="Spring Boot.Api(local)">
     <configuration default="true" type="SpringBootApplicationConfigurationType" />
     <configuration name="Api(local)" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
-      <option name="ACTIVE_PROFILES" value="local,oracledb" />
+      <option name="ACTIVE_PROFILES" value="local,dev" />
       <option name="SPRING_BOOT_MAIN_CLASS" value="shop.ApiApp" />
-      <option name="VM_PARAMETERS" value="-DSERVER_IP=10.0.0.1" />
+      <option name="VM_PARAMETERS" value="-Dapp.region=test" />
       <option name="PROGRAM_PARAMETERS" value="--server.port=9090" />
       <option name="ALTERNATIVE_JRE_PATH_ENABLED" value="true" />
       <option name="ALTERNATIVE_JRE_PATH" value="$USER_HOME$/jdks/17" />
@@ -121,8 +121,8 @@ class RunConfigTests(unittest.TestCase):
                                    'target': 'dev', 'args': '--port 3001', 'packageManager': 'pnpm'})
         self.assertEqual(idea[1], {
             'name': 'Api(local)', 'source': 'IntelliJ', 'type': 'gradle', 'cwd': str(self.root), 'target': ':api:bootRun',
-            'args': "--args=--server.port=9090", 'mainClass': 'shop.ApiApp', 'profiles': 'local,oracledb',
-            'env': {'TZ': 'UTC', 'JAVA_TOOL_OPTIONS': '-DSERVER_IP=10.0.0.1'},
+            'args': "--args=--server.port=9090", 'mainClass': 'shop.ApiApp', 'profiles': 'local,dev',
+            'env': {'TZ': 'UTC', 'JAVA_TOOL_OPTIONS': '-Dapp.region=test'},
             'jdk': os.path.normpath(str(Path.home() / 'jdks/17')), 'javaVersion': '19'})
         self.assertEqual({k: idea[2][k] for k in ('target', 'args', 'cwd')},
                          {'target': 'clean build', 'args': '-x test', 'cwd': str(self.root)})
