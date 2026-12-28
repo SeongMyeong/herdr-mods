@@ -34,6 +34,14 @@ test("discovers a custom CLI by its pane and keeps a moved child in its own Spac
   const panes=[{terminal:"t1",tab:"tab1"},{terminal:"t2",tab:"tab2"}];
   assert.deepEqual(groupSpaces(spaces,[],ts,[],panes).map(s=>s.roots.map(r=>r.address)),[["t1"],["t2"]]);
 });
+test("a run started from a Space's Run panel shows under its parent terminal, by its configuration name",()=>{
+  const spaces=[{id:"s1",name:"shop",tabs:[{id:"tab1"}]},{id:"s2",name:"blog",tabs:[]}];
+  const ts=[{address:"t1",state:"live"},
+    {address:"t2",state:"live",parent:"t1",program:{key:"python3",name:"python3"},labels:{"herdr.kind":"run","herdr.name":"App(local)","herdr.run.space":"shop"}}];
+  const [shop]=groupSpaces(spaces,[],ts,[],[{terminal:"t1",tab:"tab1"}]);
+  assert.deepEqual(shop.roots.map(r=>r.address),["t1"]);
+  assert.deepEqual(shop.roots[0].children.map(r=>r.title),["App(local)"]);
+});
 test("after an AI exits, its kept shell does not retain the AI's child threads",()=>{
   const terminal={address:"t1",state:"live",program:{key:"shell",name:"zsh",shell:true},labels:{
     "herdr.space":"s","agent-browser.profile":"c","agent-browser.session":JSON.stringify(["codex","","ended"])}};

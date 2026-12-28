@@ -241,7 +241,7 @@ Choose **실행 구성 열기** (Open Run Configurations) in the command palette
 | Set profiles and environment | Profiles become `SPRING_PROFILES_ACTIVE` for Java types and `NODE_ENV` for Node types. Write environment variables as one `KEY=value` per line, or name a `.env` file. A value you typed wins over the file. |
 | Run or debug | ▶ runs and 🐞 debugs. Debug opens the JVM for a debugger on port 5005 and adds `--inspect` for Node. A shell configuration uses the debug command you saved for it. |
 
-Each run is a Herdr terminal, so it keeps going after you close the window, and the lower half shows the recent output of the selected configuration. Configurations are saved in `run-configs.json` in the Herdr app home; those whose folder is outside the open project fold under **다른 프로젝트** (other projects). Older entries with only `name`, `cwd` and `command` are read as shell configurations. Python 3 is required.
+Each run is a Herdr terminal, so it keeps going after you close the window. It shows in the Spaces list under the Space you started it from, beneath that Space's focused terminal, and the lower half shows the recent output of the selected configuration. Configurations are saved in `run-configs.json` in the Herdr app home; those whose folder is outside the open project fold under **다른 프로젝트** (other projects). Older entries with only `name`, `cwd` and `command` are read as shell configurations. Python 3 is required.
 
 <a id="db-browser"></a>
 ## DB Browser · Connect and query

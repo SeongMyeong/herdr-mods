@@ -96,7 +96,7 @@ export function groupSpaces(spaces, agents, terminals, profiles, panes = []) {
       branch:pane?.branch, cwd:pane?.cwd, since:agent?.since,
       isAgent: Boolean(agent || profile || pane?.program?.agent || term.program?.agent),
       processProgram: agent?.app || term.report?.app || profile?.argv[0] || term.program?.key,
-      title: agent?.pane_name || pane?.name || term.name || agent?.title || profile?.name || term.program?.name || address,
+      title: agent?.pane_name || pane?.name || term.name || term.labels?.["herdr.name"] || agent?.title || profile?.name || term.program?.name || address,
       focused: Boolean(agent?.focused || pane?.focused), status: terminalStatus(term, agent, pane) };
     records.set(address, row);
   }

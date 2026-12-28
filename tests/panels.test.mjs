@@ -144,7 +144,7 @@ function runFixture(configs, live = []) {
     if (args[0] === "ls") return { code: 0, stdout: JSON.stringify({ terminals: terminals.map(t => ({ address: t.address, state: t.state, where: "elsewhere / 1" })) }) };
     if (args[0] === "get") {
       const t = terminals.find(x => x.address === args[2]);
-      return { code: 0, stdout: JSON.stringify({ labels: { "herdr.name": t.name, "herdr.mode": t.mode, "herdr.space": t.space } }) };
+      return { code: 0, stdout: JSON.stringify({ labels: { "herdr.name": t.name, "herdr.mode": t.mode, [t.address === "t1" ? "herdr.space" : "herdr.run.space"]: t.space } }) };
     }
     if (args[0] === "read") return { code: 0, stdout: `output of ${args.at(-1)}\n` };
     if (args[0] === "run") { terminals.push({ address: "t" + (terminals.length + 10), name: args[args.indexOf("--label") + 3].split("=")[1], mode: args.at(-1), state: "live", space: "Shop" }); return { code: 0, stdout: "" }; }
@@ -173,12 +173,28 @@ test("run panel starts a configuration through runs.py with the labels both run 
   await click(view, "run-debug-0");
   const started = state.calls.filter(([c, a]) => c === "hc" && a[0] === "run").at(-1)[1];
   assert.deepEqual(started, ["run", "--bg", "--outlive-parent", "--cwd", "/work/shop/web", "--label", "herdr.kind=run", "--label", "herdr.name=web",
-    "--label", "herdr.space=Shop", "--label", "herdr.mode=debug", "--", "python3", "/fixture/herdr/mods/run-configs/runs.py", "exec", CONFIG_FILE, "web", "debug"]);
+    "--label", "herdr.run.space=Shop", "--label", "herdr.mode=debug", "--", "python3", "/fixture/herdr/mods/run-configs/runs.py", "exec", CONFIG_FILE, "web", "debug"]);
   assert.ok(part(view, "run-stop-0"));
   await click(view, "run-stop-0");
   assert.ok(part(view, "run-start-0"));
   await click(view, "run-other-stop-t3");
   assert.ok(part(view, "run-other-rm-t3"), "a finished ad-hoc run can be cleared");
+});
+
+test("a run hangs under the Space's focused terminal, without notes typed into it", async () => {
+  runFixture([{ name: "web", cwd: "/work/shop/web", command: "pnpm run dev" }]);
+  state.spaces[0].tabs = [{ id: "tab1" }];
+  state.panes = [{ pane: "p0", terminal: "t9", tab: "other" , focused: false }, { pane: "p1", terminal: null, mod: "files", tab: "tab1", focused: false },
+    { pane: "p2", terminal: "t5", tab: "tab1", focused: false }, { pane: "p3", terminal: "t7", tab: "tab1", focused: true }];
+  const view = await runView();
+  await click(view, "run-start-0");
+  const started = () => state.calls.filter(([c, a]) => c === "hc" && a[0] === "run").at(-1)[1];
+  assert.deepEqual(started().slice(0, 6), ["run", "--bg", "--outlive-parent", "--parent", "t7", "--no-notify"]);
+
+  await click(view, "run-stop-0");
+  state.panes[3].focused = false;
+  await click(view, "run-start-0");
+  assert.deepEqual(started().slice(3, 5), ["--parent", "t5"], "with no focused terminal, the Space's first one");
 });
 
 test("a compound starts only the members that are not running and stops them together", async () => {
