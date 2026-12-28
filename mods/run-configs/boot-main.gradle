@@ -1,0 +1,10 @@
+// Run Configurations: start bootRun with the main class a configuration names (HERDR_BOOT_MAIN),
+// as IntelliJ's Spring Boot configurations do. bootRun has no command-line option for it.
+allprojects {
+    tasks.matching { it.name == 'bootRun' }.configureEach { task ->
+        def main = System.getenv('HERDR_BOOT_MAIN')
+        if (main) {
+            if (task.hasProperty('mainClass')) task.mainClass.set(main) else task.main = main
+        }
+    }
+}

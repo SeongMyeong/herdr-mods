@@ -473,7 +473,7 @@ FEATURES = {
     "file-path": Feature("File Path", "파일 위치 · 경로 복사 · Files 및 Finder 연동",
                          tuple(f"{NAME}-{view}" for view in LOCATION_VIEWS), add_file_locations),
     "run-configs": Feature("Run Configurations", "실행 구성 · JDK/Node 버전 · 프로필 · 묶음 실행", ("run-configs",),
-                           add_panel("run-configs", ("mod.json", "main.js", "model.js", "runs.py"))),
+                           add_panel("run-configs", ("mod.json", "main.js", "model.js", "runs.py", "boot-main.gradle"))),
     "db-browser": Feature("DB Browser", "MySQL · PostgreSQL · Oracle · SQLite 접속과 쿼리", ("db-browser",),
                           add_panel("db-browser", ("mod.json", "main.js", "engine.js", "sql.js", "db.py"))),
     "agent-ports": Feature("Agent Ports", "에이전트 셸이 연 포트 · localhost 바로 열기", ("agent-ports",),

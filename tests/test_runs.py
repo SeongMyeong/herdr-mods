@@ -71,6 +71,87 @@ class RunConfigTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             runs.detect(self.root / 'missing')
 
+    def test_reads_intellij_run_configurations_as_runnable_candidates(self):
+        self.touch('settings.gradle', "rootProject.name = 'shop'\ninclude 'api'\n")
+        self.touch('build.gradle', "plugins { id 'org.springframework.boot' }\nsourceCompatibility = JavaVersion.VERSION_17\n")
+        self.touch('gradlew', '')
+        self.touch('api/build.gradle', '')
+        self.touch('web/package.json', '{"scripts": {"dev": "vite"}}')
+        self.touch('.idea/misc.xml', '<project><component name="ProjectRootManager" project-jdk-name="temurin-19" /></project>')
+        self.touch('.idea/workspace.xml', '''<project version="4">
+  <component name="RunManager" selected="Spring Boot.Api(local)">
+    <configuration default="true" type="SpringBootApplicationConfigurationType" />
+    <configuration name="Api(local)" type="SpringBootApplicationConfigurationType" factoryName="Spring Boot">
+      <option name="ACTIVE_PROFILES" value="local,dev" />
+      <option name="SPRING_BOOT_MAIN_CLASS" value="shop.ApiApp" />
+      <option name="VM_PARAMETERS" value="-Dapp.region=test" />
+      <option name="PROGRAM_PARAMETERS" value="--server.port=9090" />
+      <option name="ALTERNATIVE_JRE_PATH_ENABLED" value="true" />
+      <option name="ALTERNATIVE_JRE_PATH" value="$USER_HOME$/jdks/17" />
+      <module name="shop.api.main" />
+      <envs><env name="TZ" value="UTC" /><env name="bad name" value="x" /></envs>
+    </configuration>
+    <configuration name="shop [clean build]" type="GradleRunConfiguration" factoryName="Gradle">
+      <ExternalSystemSettings>
+        <option name="externalProjectPath" value="$PROJECT_DIR$" />
+        <option name="scriptParameters" value="-x test" />
+        <option name="taskNames"><list><option value="clean" /><option value="build" /></list></option>
+      </ExternalSystemSettings>
+    </configuration>
+    <configuration name="shop [bootWar]" type="GradleRunConfiguration" temporary="true">
+      <ExternalSystemSettings><option name="taskNames"><list><option value="bootWar" /></list></option></ExternalSystemSettings>
+    </configuration>
+    <configuration name="Main" type="Application"><option name="MAIN_CLASS_NAME" value="shop.Tool" /></configuration>
+  </component>
+</project>''')
+        self.touch('.run/web dev.run.xml', '''<component name="ProjectRunConfigurationManager">
+  <configuration name="web dev" type="js.build_tools.npm">
+    <package-json value="$PROJECT_DIR$/web/package.json" />
+    <command value="run" />
+    <scripts><script value="dev" /></scripts>
+    <arguments value="--port 3001" />
+    <package-manager value="/usr/local/bin/pnpm" />
+  </configuration>
+</component>''')
+        found = runs.detect(str(self.root))
+        idea = [c for c in found if c.get('source') == 'IntelliJ']
+        self.assertEqual([c['name'] for c in idea], ['web dev', 'Api(local)', 'shop [clean build]'],
+                         "shared ones first; templates, temporary task runs and plain Application ones are skipped")
+        self.assertEqual(idea[0], {'name': 'web dev', 'source': 'IntelliJ', 'type': 'npm', 'cwd': str(self.root / 'web'),
+                                   'target': 'dev', 'args': '--port 3001', 'packageManager': 'pnpm'})
+        self.assertEqual(idea[1], {
+            'name': 'Api(local)', 'source': 'IntelliJ', 'type': 'gradle', 'cwd': str(self.root), 'target': ':api:bootRun',
+            'args': "--args=--server.port=9090", 'mainClass': 'shop.ApiApp', 'profiles': 'local,dev',
+            'env': {'TZ': 'UTC', 'JAVA_TOOL_OPTIONS': '-Dapp.region=test'},
+            'jdk': os.path.normpath(str(Path.home() / 'jdks/17')), 'javaVersion': '19'})
+        self.assertEqual({k: idea[2][k] for k in ('target', 'args', 'cwd')},
+                         {'target': 'clean build', 'args': '-x test', 'cwd': str(self.root)})
+        self.assertIn('web:dev', [c['name'] for c in found], "the build files are still read")
+        # Without IntelliJ's SDK name, the build says the version.
+        (self.root / '.idea/misc.xml').unlink()
+        self.assertEqual(runs.detect(str(self.root))[1]['javaVersion'], '17')
+
+    def test_a_terminal_in_a_subfolder_finds_its_project_root(self):
+        self.touch('repo/.git/HEAD', 'ref')
+        self.touch('repo/app/.idea/workspace.xml', '<project />')
+        self.touch('repo/app/src/main/x.java', '')
+        self.assertEqual(runs.project_root(self.root / 'repo/app/src/main'), self.root / 'repo/app', "IntelliJ's project wins")
+        self.assertEqual(runs.project_root(self.root / 'repo/docs' if (self.root / 'repo/docs').mkdir() is None else None),
+                         self.root / 'repo')
+        (self.root / 'loose').mkdir()
+        self.assertEqual(runs.project_root(self.root / 'loose'), self.root / 'loose', "no project: the folder itself")
+
+    def test_a_main_class_reaches_boot_run_and_spring_boot_run(self):
+        self.touch('gradlew', '')
+        planned = runs.plan({'type': 'gradle', 'cwd': str(self.root), 'target': ':api:bootRun', 'mainClass': 'shop.ApiApp'})
+        script = str(MOD / 'boot-main.gradle')
+        self.assertEqual(planned['argv'][1:5], ['--console=plain', '-I', script, ':api:bootRun'])
+        self.assertTrue(Path(script).is_file())
+        self.assertEqual(planned['env']['HERDR_BOOT_MAIN'], 'shop.ApiApp')
+        planned = runs.plan({'type': 'maven', 'cwd': str(self.root), 'mainClass': 'shop.ApiApp'})
+        self.assertIn('-Dspring-boot.run.main-class=shop.ApiApp', planned['argv'])
+        self.assertNotIn('-I', runs.plan({'type': 'gradle', 'cwd': str(self.root)})['argv'])
+
     def test_plans_each_type_with_its_runtime_profiles_and_debug_switch(self):
         cwd = str(self.root)
         jdk = str(self.root / 'jdk21')
