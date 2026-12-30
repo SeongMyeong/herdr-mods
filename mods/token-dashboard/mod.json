@@ -1,0 +1,3 @@
+{ "place": "none", "title": "Token Dashboard", "focusable": true, "overlay": { "width": 520, "height": 640 },
+  "palette": [{ "title": "토큰 대시보드 열기", "command": "mod.open", "args": { "name": "token-dashboard" }, "group": "Herdr Mods",
+    "words": "token tokens usage limit quota claude codex project dashboard 토큰 사용량 잔여량 한도 프로젝트 대시보드" }] }

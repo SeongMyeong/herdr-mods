@@ -59,7 +59,8 @@ class InstallTests(unittest.TestCase):
         for mod, names in {"run-configs": ("mod.json", "main.js", "model.js", "runs.py", "boot-main.gradle"),
                            "db-browser": ("mod.json", "main.js", "engine.js", "sql.js", "db.py"),
                            "agent-ports": ("ports.py",), "agent-conflicts": ("conflicts.py",),
-                           "top-nav": ("top-nav.js", "run.svg")}.items():
+                           "top-nav": ("top-nav.js", "run.svg"),
+                           "token-dashboard": ("mod.json", "main.js", "model.js", "tokens.py", "tokens.svg")}.items():
             (self.package / "mods" / mod).mkdir()
             for file in names:
                 (self.package / "mods" / mod / file).write_text("{}" if file == "mod.json" else mod + " v1\n")
@@ -151,6 +152,36 @@ class InstallTests(unittest.TestCase):
         save(self.base, layout)
         result = self.cli("--features", "top-nav", success=False)
         self.assertIn("Keeping Herdr's original tabs bar", result.stderr)
+
+    USAGE_BUTTON = '\n      .child(panelButton(USAGE, "Usage", "mods/agent-usage/usage.svg"))'
+
+    def usage_tabs_mod(self):
+        folder = self.app / "mods/agent-usage-tabs"
+        folder.mkdir(parents=True, exist_ok=True)
+        (folder / "main.js").write_text('const USAGE = "usage";\nconst openUsage = () => showPanel(USAGE);\nclass Tabs {\n'
+                                        '  render() {\n    row' + self.TAB_NEW + self.USAGE_BUTTON + "\n  }\n}\n")
+        (folder / "mod.json").write_text('{"place":"none","title":"Tabs"}')
+
+    def test_token_dashboard_docks_and_takes_over_the_usage_button(self):
+        layout = sample_layout()
+        layout["children"].insert(0, {"type": "block", "id": "bar", "content": {"mod": "agent-usage-tabs"}})
+        layout["children"].append({"type": "stack", "id": "panel-body", "active": "usage", "children": [
+            {"type": "block", "id": "usage", "content": {"mod": "agent-usage"}}]})
+        save(self.base, layout)
+        self.usage_tabs_mod()
+        self.cli("--features", "top-nav")
+        copy = self.app / "mods/top-nav-agent-usage-tabs/main.js"
+        self.assertIn(self.USAGE_BUTTON, copy.read_text(), "without the dashboard the Usage button stays")
+        self.cli("--features", "token-dashboard")
+        custom = load(self.app / "layouts/herdr-custom.json")
+        self.assertEqual(custom["children"][-1]["children"][-1], {"id": "token-dashboard", "type": "block",
+                                                                  "content": {"mod": "token-dashboard"}})
+        self.assertEqual(sorted(p.name for p in (self.app / "mods/token-dashboard").iterdir()),
+                         ["main.js", "mod.json", "model.js", "tokens.py", "tokens.svg"])
+        text = copy.read_text()
+        self.assertNotIn(self.USAGE_BUTTON, text, "installing the dashboard rewrites the bar without Usage")
+        self.assertIn('const openUsage = () => showPanel("token-dashboard");', text, "usage toasts open the dashboard")
+        self.assertIn('"usage"', json.dumps(custom), "Herdr's Usage panel itself stays in the layout")
 
     def test_file_location_extends_only_the_cloned_layout_and_compatible_views(self):
         layout = self.file_layout()
@@ -398,7 +429,7 @@ class InstallTests(unittest.TestCase):
             layout["children"].append({"type":"block","id":"clock","content":{"mod":"clock"}})
 
         installer.FEATURES["clock"] = installer.Feature("Clock", "시계", ("clock",), add_clock)
-        selected = installer.selections("8")
+        selected = installer.selections("9")
         self.assertEqual(selected, ["clock"])
         target, mods, enabled = installer.install(self.app,None,None,selected)
         self.assertEqual(mods, ["clock"])
@@ -407,7 +438,7 @@ class InstallTests(unittest.TestCase):
         self.assertEqual(combined[0], target)
         self.assertIn("clock",combined[1])
         self.assertEqual(combined[2], ["agent-browser","file-path","run-configs","db-browser",
-                                       "agent-ports","agent-conflicts","top-nav","clock"])
+                                       "agent-ports","agent-conflicts","top-nav","token-dashboard","clock"])
 
     def test_uses_the_same_xdg_profile_as_herdr(self):
         config_root = self.package.parent / "xdg"

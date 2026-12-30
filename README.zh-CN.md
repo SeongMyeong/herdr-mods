@@ -21,6 +21,7 @@
 | **5** | [Agent Ports](#agent-ports) | Agent Browser 附加组件：显示智能体 Shell 监听的端口，一键在浏览器中打开。 |
 | **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser 附加组件：多个智能体修改同一文件时发出提醒。 |
 | **7** | [Top Navigator](#top-nav) | 标签栏按钮：Run/DB/Git 面板、等待你回复的智能体、终端里运行的服务器。 |
+| **8** | [Token Dashboard](#token-dashboard) | 按项目统计 Claude Code 和 Codex 的 Token 用量，并显示各账号的剩余额度。 |
 | **0** | 全部安装 | 安装当前版本包含的所有功能。 |
 
 <a id="install"></a>
@@ -271,10 +272,25 @@ Oracle 连接和 Windows 上的运行只通过了自动测试。如果在真实�
 | --- | --- |
 | **Run** · **DB** | 打开或关闭 [Run Configurations](#run-configs) 或 [DB Browser](#db-browser) 面板。仅在安装了该功能时显示。 |
 | **Git** | 原本没有任何布局显示的 Herdr 内置 Git 面板（分支图 · Fetch · Pull · Push · 提交）。安装 Top Navigator 后放入侧边面板。 |
+| **토큰** | 安装了 [Token Dashboard](#token-dashboard) 时，打开或关闭该面板。此时 agent-usage 标签栏的 **Usage** 按钮会被去掉，因为仪表盘显示同样的剩余额度。 |
 | **● 응답 N** · **● 완료 N** | 等待回复或批准的智能体（红色），以及在你没看时完成的智能体。悬停按等待时间从长到短列出，每次点击跳到下一个。没有时隐藏。 |
 | **서버 N** | 安装 [Agent Ports](#agent-ports) 后，列出 Herdr 终端及其下程序监听的 TCP 端口。悬停后点击某行在浏览器中打开，点击 **터미널** 跳到运行它的终端。不包括智能体 CLI 自己的端口。每 10 秒检查一次。 |
 
 如果 Herdr 更新后标签栏变化、找不到放按钮的位置，安装程序会保留原标签栏并给出提示。
+
+<a id="token-dashboard"></a>
+## Token Dashboard · 按项目查看 Token 用量和剩余额度
+
+在侧边面板中按项目汇总 AI 命令行工具用掉的 Token。也可以在命令面板中用 **토큰 대시보드 열기** 打开。
+
+| 区域 | 内容 |
+| --- | --- |
+| **잔여량**（剩余额度） | 每个已登录账号的限额窗口（例如 Claude 的 5 小时和 7 天）还剩百分之多少，以及多久后重置。数据来自 Herdr Agent Usage 的辅助程序（`usagebar`）；没有它时会给出提示。各服务只提供百分比，不提供 Token 数量。 |
+| **프로젝트별 사용량**（按项目） | 按 **오늘**（今天）、**7일**、**30일** 显示新输入（IN）、输出（OUT）、缓存读取/写入和响应次数，分项目并给出合计。把鼠标悬停在某一行上可以看到文件夹和所用的工具。 |
+
+- 项目指会话工作目录所属的 git 仓库。子目录和 worktree 计入该仓库；不在任何仓库中的文件夹自成一个项目。
+- 只读取 Claude Code（`~/.claude/projects`）和 Codex（`~/.codex/sessions`）保存在本机的记录，不向外发送任何内容。每分钟刷新一次，也可以点 **새로고침**。
+- 安装了 [Top Navigator](#top-nav) 时，用 **토큰** 按钮打开，标签栏上 Herdr 的 **Usage** 按钮会被去掉。Herdr 的 Usage 面板本身不变。需要 Python 3。
 
 <a id="addons"></a>
 ## Agent Browser 附加组件

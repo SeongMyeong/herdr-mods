@@ -282,6 +282,11 @@ def add_file_locations(app, layout, files, owned, update):
 
 TOP_NAV = "top-nav"
 GIT_PANEL = "git-panel"
+TOKENS = "token-dashboard"
+# With Token Dashboard docked, the agent-usage-tabs bar drops its Usage button: the dashboard shows
+# the same limits. Usage toasts then open the dashboard. A bar without these lines keeps them.
+USAGE_BUTTON = '\n      .child(panelButton(USAGE, "Usage", "mods/agent-usage/usage.svg"))'
+USAGE_OPEN = "const openUsage = () => showPanel(USAGE);"
 # Each tab bar Top Navigator extends, and the spot in it where its buttons go (beside Files and
 # Changes). A bar whose text no longer has that spot keeps Herdr's original.
 TOP_BARS = {
@@ -331,6 +336,12 @@ def add_top_nav(app, layout, files, owned, update):
             files[(dest / sibling.name).as_posix()] = sibling.read_bytes()
         text = text.replace("\n  render() {", "\n  render(cx) {")
         text = text.replace(anchor, anchor + f'.child(topNav("{dest.name}", cx))')
+        tokens = panel_block(layout, TOKENS)
+        if name == "agent-usage-tabs" and tokens:
+            if text.count(USAGE_BUTTON) == 1 and text.count(USAGE_OPEN) == 1:
+                text = text.replace(USAGE_BUTTON, "").replace(USAGE_OPEN, f"const openUsage = () => showPanel({json.dumps(tokens)});")
+            else:
+                print("Keeping the Usage button: incompatible agent-usage-tabs version.", file=sys.stderr)
         files[(dest / "main.js").as_posix()] = ('import { topNav } from "./top-nav.js";\n' + text).encode()
         for asset in sorted(package.iterdir()):
             if asset.is_file() and asset.suffix in (".js", ".svg"):
@@ -343,6 +354,16 @@ def add_top_nav(app, layout, files, owned, update):
     # Herdr ships a Git panel no layout shows: dock it beside the others, for the Git button.
     if (app / "mods" / GIT_PANEL / "main.js").is_file():
         add_panel(GIT_PANEL, ())(app, layout, files, owned, False)
+
+
+def panel_block(layout, mod):
+    """The id of the side panel's block that shows a mod, or None."""
+    for node, _ in layout_nodes(layout, "source layout"):
+        if node.get("id") == "panel-body" and node.get("type") == "stack":
+            for child in node.get("children") or []:
+                if isinstance(child, dict) and isinstance(child.get("content"), dict) and child["content"].get("mod") == mod:
+                    return child.get("id")
+    return None
 
 
 def windows_python():
@@ -482,6 +503,8 @@ FEATURES = {
                                add_addon("agent-conflicts", ("conflicts.py",)), NAME),
     "top-nav": Feature("Top Navigator", "상단 바 · Run/DB 패널 버튼", tuple(f"{TOP_NAV}-{bar}" for bar in TOP_BARS),
                        add_top_nav),
+    "token-dashboard": Feature("Token Dashboard", "프로젝트별 토큰 사용량 · 계정 잔여량", (TOKENS,),
+                               add_panel(TOKENS, ("mod.json", "main.js", "model.js", "tokens.py", "tokens.svg"))),
 }
 
 
@@ -636,6 +659,9 @@ def read_receipt(app):
 
 def install(app, codex, layout_name, selected=(NAME,)):
     old_receipt, receipt, installed = read_receipt(app)
+    # The top bar's Usage button goes when Token Dashboard comes, so its copy is rewritten then.
+    if TOKENS in selected and "top-nav" in installed and "top-nav" not in selected:
+        selected = [k for k in FEATURES if k in selected or k == "top-nav"]
     enabled = [k for k in FEATURES if k in selected or k in installed]
     for key in enabled:
         needs = FEATURES[key].needs
@@ -672,7 +698,8 @@ def install(app, codex, layout_name, selected=(NAME,)):
         raise InstallError(f"Invalid saved click list in {app / RECEIPT}.")
     layout, inherited = make_layout(source, clicks, NAME in enabled)
     files = {}
-    for key in enabled:
+    # Top Navigator goes last: its bar shows buttons for the panels the others dock.
+    for key in sorted(enabled, key=lambda k: k == "top-nav"):
         FEATURES[key].build(app, layout, files, owned, key in selected)
     files[output.as_posix()] = encoded(layout)
 
