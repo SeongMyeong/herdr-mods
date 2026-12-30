@@ -7,7 +7,8 @@ import { agents, appHome, checking, exec, layout, readTextFile, run, theme, wind
 // Panels docked in the side panel's stack: other Herdr Mods', and Herdr's own Git panel that the
 // installer adds. A button shows for each one present. Icons without a folder are Top Navigator's.
 const PANELS = [["run-configs", "Run", "run.svg", "Run Configurations"], ["db-browser", "DB", "db.svg", "DB Browser"],
-  ["git-panel", "Git", "mods/git-panel/graph.svg", "Git (브랜치 · 기록 · 커밋)"]];
+  ["git-panel", "Git", "mods/git-panel/graph.svg", "Git (브랜치 · 기록 · 커밋)"],
+  ["token-dashboard", "토큰", "mods/token-dashboard/tokens.svg", "토큰 대시보드 (프로젝트별 사용량 · 잔여량)"]];
 
 function find(node, id) {
   if (!node || typeof node !== "object") return null;

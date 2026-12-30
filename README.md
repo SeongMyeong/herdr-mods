@@ -21,6 +21,7 @@ Install any of these community mods and Agent Browser add-ons for [Herdr](https:
 | **5** | [Agent Ports](#agent-ports) | Agent Browser add-on: the ports an agent's shells listen on, one click to open. |
 | **6** | [Agent Conflicts](#agent-conflicts) | Agent Browser add-on: a warning when agents change the same file. |
 | **7** | [Top Navigator](#top-nav) | Buttons in the tab bar: Run, DB and Git panels, agents waiting on you, and the servers your terminals run. |
+| **8** | [Token Dashboard](#token-dashboard) | Tokens Claude Code and Codex used per project, and how much of each account's rate limits is left. |
 | **0** | Install all | Install every feature included in this version. |
 
 <a id="install"></a>
@@ -271,10 +272,25 @@ Adds buttons beside **Files** and **Changes** in the tab bar. Herdr's tab bar st
 | --- | --- |
 | **Run** · **DB** | Opens or closes the [Run Configurations](#run-configs) or [DB Browser](#db-browser) panel. Each shows only when that feature is installed. |
 | **Git** | Herdr's own Git panel (branch graph, fetch, pull, push, commit), which no layout showed. Installing Top Navigator docks it in the side panel. |
+| **토큰** | Opens or closes the [Token Dashboard](#token-dashboard) panel, when it is installed. With it, the agent-usage tab bar drops its **Usage** button: the dashboard shows the same limits. |
 | **● 응답 N** · **● 완료 N** | Agents asking for an answer or approval (red), and agents that finished while you weren't looking. Hover for the list, longest wait first. Click to go to each in turn. Hidden when none. |
 | **서버 N** | With [Agent Ports](#agent-ports): the TCP ports Herdr's terminals and the programs under them listen on. Hover for the list. Click a row to open it in the browser, or **터미널** to go to the terminal running it. The agent CLIs' own ports are left out. Checked every 10 seconds. |
 
 If a Herdr update changes the tab bar so that the buttons no longer fit in, the installer keeps Herdr's original bar and says so.
+
+<a id="token-dashboard"></a>
+## Token Dashboard · tokens per project and what is left
+
+A side-panel view (and **토큰 대시보드 열기** in the command palette) of how many tokens your AI CLIs used, grouped by project.
+
+| Part | What it shows |
+| --- | --- |
+| **잔여량** (left) | Each signed-in account's rate-limit windows (for example Claude's 5 hours and 7 days): the percentage left and when it resets. These come from Herdr's Agent Usage helper (`usagebar`); without it this part says so. The providers publish a percentage, not a token count. |
+| **프로젝트별 사용량** (by project) | For **오늘** (today), **7일** or **30일**: new input (IN), output (OUT), cached input read and written, and the number of responses, per project and in total. Hover a row for its folder and which CLI used it. |
+
+- A project is the git repository a session's folder belongs to. Subfolders and worktrees count toward their repository; a folder outside any repository is its own project.
+- Read from the transcripts Claude Code (`~/.claude/projects`) and Codex (`~/.codex/sessions`) keep on this computer. Nothing is sent anywhere. Refreshed every minute, or with **새로고침**.
+- With [Top Navigator](#top-nav) installed, a **토큰** button opens it, and Herdr's **Usage** button leaves the tab bar. Herdr's Usage panel itself is untouched. Python 3 is required.
 
 <a id="addons"></a>
 ## Agent Browser add-ons
