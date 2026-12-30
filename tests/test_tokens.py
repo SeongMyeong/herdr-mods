@@ -116,7 +116,7 @@ class TokenTests(unittest.TestCase):
             return subprocess.CompletedProcess(argv, 0, json.dumps(report), '')
 
         result = tokens.limits(str(app), self.home, run)
-        self.assertEqual(seen[0][1:], ['--config-dir', '/cfg', 'collect', '--all', '--quotas-only', '--format', 'v1'])
+        self.assertEqual(seen[0][1:], ['--config-dir', str(Path('/cfg')), 'collect', '--all', '--quotas-only', '--format', 'v1'])
         self.assertIsNone(result['error'])
         self.assertEqual([a['label'] for a in result['accounts']], ['Claude', 'Codex'], "accounts without windows are left out")
         self.assertEqual(result['accounts'][0]['windows'][0], {'tag': '5h', 'left': 97, 'resetIn': '4h 47m'})
